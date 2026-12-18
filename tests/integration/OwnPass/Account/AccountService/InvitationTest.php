@@ -1,0 +1,89 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OwnPass\Tests\Integration\OwnPass\Account\AccountService;
+
+use OwnPass\Account\AccountService;
+use OwnPass\Auth\Tokens;
+use OwnPass\Http\ProblemException;
+use OwnPass\Auth\RateLimiter;
+use OwnPass\Tests\Integration\SessionTestCase;
+use OwnPass\Tests\Unit\OwnPass\Account\RegisterRequestValidator\ValidateTest;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversMethod;
+
+#[CoversClass(AccountService::class)]
+#[CoversMethod(AccountService::class, 'invitation')]
+final class InvitationTest extends SessionTestCase
+{
+    private AccountService $accounts;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->accounts = new AccountService($this->pdo, $this->login, new RateLimiter($this->pdo));
+    }
+
+    private function invite(string $sql = ''): string
+    {
+        $token = Tokens::generate();
+        $this->pdo->prepare(
+            "INSERT INTO invitations (id, email, name, role, token_hash, expires_at, accepted_at)"
+            . " VALUES (?, 'carol@example.com', 'Carol', 'user', ?, now() + interval '1 day', NULL)",
+        )->execute([Tokens::uuid(), Tokens::hash($token)]);
+        if ($sql !== '') {
+            $this->pdo->exec($sql);
+        }
+
+        return $token;
+    }
+
+    public function testAValidTokenReturnsNameEmailAndRole(): void
+    {
+        // Arrange
+        $token = $this->invite();
+
+        // Act
+        $result = $this->accounts->invitation($token, '10.0.0.1');
+
+        // Assert
+        self::assertSame(['name' => 'Carol', 'email' => 'carol@example.com', 'role' => 'user'], $result);
+    }
+
+    public function testAnUnknownTokenIsNotFound(): void
+    {
+        // Arrange
+        $this->invite();
+
+        // Act
+        $problem = $this->problemOf(fn () => $this->accounts->invitation(Tokens::generate(), '10.0.0.1'));
+
+        // Assert
+        self::assertSame(404, $problem->status);
+    }
+
+    public function testAnAcceptedInvitationIsNotFound(): void
+    {
+        // Arrange
+        $token = $this->invite('UPDATE invitations SET accepted_at = now()');
+
+        // Act
+        $problem = $this->problemOf(fn () => $this->accounts->invitation($token, '10.0.0.1'));
+
+        // Assert
+        self::assertSame(404, $problem->status);
+    }
+
+    public function testAnExpiredInvitationIsNotFound(): void
+    {
+        // Arrange
+        $token = $this->invite("UPDATE invitations SET expires_at = now() - interval '1 minute'");
+
+        // Act
+        $problem = $this->problemOf(fn () => $this->accounts->invitation($token, '10.0.0.1'));
+
+        // Assert
+        self::assertSame(404, $problem->status);
+    }
+}

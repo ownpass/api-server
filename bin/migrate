@@ -1,0 +1,18 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use OwnPass\Database\Migrator;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$pdo = new PDO(
+    (string) getenv('DATABASE_URL'),
+    (string) getenv('DATABASE_USER'),
+    (string) getenv('DATABASE_PASSWORD'),
+    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
+);
+
+$applied = (new Migrator($pdo, __DIR__ . '/../migrations'))->migrate();
+echo $applied === [] ? "Nothing to migrate.\n" : 'Applied: ' . implode(', ', $applied) . "\n";
