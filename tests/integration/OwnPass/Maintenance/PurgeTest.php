@@ -30,7 +30,8 @@ final class PurgeTest extends RecordTestCase
         $this->maintenance->purge();
 
         // Assert
-        self::assertSame(['new'], $this->pdo->query('SELECT key FROM rate_limits')?->fetchAll(\PDO::FETCH_COLUMN));
+        self::assertSame(0, $this->scalar("SELECT count(*) FROM rate_limits WHERE key = 'old'"));
+        self::assertSame(1, $this->scalar("SELECT count(*) FROM rate_limits WHERE key = 'new'"));
     }
 
     public function testRemovesExpiredTokensButKeepsLiveOnes(): void

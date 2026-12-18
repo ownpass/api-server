@@ -32,8 +32,8 @@ class AdminService
     {
         $offset = $cursor === null ? 0 : DirectoryService::offset($cursor);
         $statement = $this->pdo->prepare(
-            "SELECT id, name, email, role, status, NULL::timestamptz AS invited_at, last_login_at FROM accounts"
-            . " UNION ALL SELECT id, name, email, role, 'invited', created_at, NULL FROM invitations WHERE accepted_at IS NULL"
+            "SELECT * FROM (SELECT id, name, email, role, status, NULL::timestamptz AS invited_at, last_login_at FROM accounts"
+            . " UNION ALL SELECT id, name, email, role, 'invited', created_at, NULL FROM invitations WHERE accepted_at IS NULL) AS everyone"
             . ' ORDER BY lower(name), email, id LIMIT :limit OFFSET :offset',
         );
         $statement->bindValue('limit', $limit + 1, PDO::PARAM_INT);

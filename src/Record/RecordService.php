@@ -26,10 +26,12 @@ class RecordService
      */
     public function list(AuthContext $auth, ?string $since, int $limit): array
     {
+        $floor = $this->store->tombstoneFloor();
         $from = 0;
         if ($since !== null) {
-            $from = SyncCursor::decode($since);
-            if ($from < $this->store->tombstoneFloor()) {
+            $cursor = SyncCursor::decode($since);
+            $from = $cursor['seq'];
+            if ($from < $floor && $cursor['floor'] !== $floor) {
                 throw new ProblemException(410, 'cursor_expired', 'The cursor is too old, do a full sync');
             }
         }
@@ -48,7 +50,7 @@ class RecordService
 
         return [
             'records' => array_map(fn (array $row): array => RecordStore::json($row, $auth->accountId, $shares), $rows),
-            'cursor' => SyncCursor::encode($rows === [] ? $from : (int) end($rows)['seq']),
+            'cursor' => SyncCursor::encode($rows === [] ? $from : (int) end($rows)['seq'], $floor),
             'hasMore' => $more,
         ];
     }

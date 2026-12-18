@@ -13,7 +13,10 @@ use PHPUnit\Framework\Attributes\CoversMethod;
 #[CoversMethod(RecordService::class, 'list')]
 final class ListTest extends RecordTestCase
 {
-    /** @return list<string> */
+    /**
+     * @param array{records: list<array<string, mixed>>} $page
+     * @return list<string>
+     */
     private function ids(array $page): array
     {
         return array_column($page['records'], 'id');

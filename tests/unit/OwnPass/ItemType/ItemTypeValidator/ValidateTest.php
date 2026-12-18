@@ -32,7 +32,10 @@ final class ValidateTest extends TestCase
         ];
     }
 
-    /** @return list<array{field: string, message: string}> */
+    /**
+     * @param array<string, mixed> $body
+     * @return list<array{field: string, message: string}>
+     */
     private function errorsOf(array $body): array
     {
         try {

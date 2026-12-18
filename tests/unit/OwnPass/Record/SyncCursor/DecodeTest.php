@@ -17,13 +17,13 @@ final class DecodeTest extends TestCase
     public function testRoundTripsAPosition(): void
     {
         // Arrange
-        $cursor = SyncCursor::encode(123456);
+        $cursor = SyncCursor::encode(123456, 77);
 
         // Act
-        $seq = SyncCursor::decode($cursor);
+        $decoded = SyncCursor::decode($cursor);
 
         // Assert
-        self::assertSame(123456, $seq);
+        self::assertSame(['seq' => 123456, 'floor' => 77], $decoded);
     }
 
     public function testTheCursorIsOpaqueUrlSafeText(): void
@@ -32,7 +32,7 @@ final class DecodeTest extends TestCase
         $seq = 99;
 
         // Act
-        $cursor = SyncCursor::encode($seq);
+        $cursor = SyncCursor::encode($seq, 0);
 
         // Assert
         self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]+$/', $cursor);

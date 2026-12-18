@@ -24,6 +24,7 @@ final class InvitationsTest extends AdminTestCase
         return $m[1] ?? '';
     }
 
+    /** @return array<string, string>|null */
     private function invitationFor(string $token): ?array
     {
         $accounts = new AccountService($this->pdo, $this->login, new RateLimiter($this->pdo));

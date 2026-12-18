@@ -43,7 +43,7 @@ final class MigrateTest extends TestCase
         $second = $migrator->migrate();
 
         // Assert
-        self::assertSame(['001_initial.sql', '002_auth.sql', '003_totp.sql'], $first);
+        self::assertSame(['001_initial.sql', '002_auth.sql', '003_totp.sql', '004_sync.sql'], $first);
         self::assertSame([], $second);
     }
 

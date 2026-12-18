@@ -22,12 +22,11 @@ final class DeleteTest extends RecordTestCase
         $this->records->delete($this->access, self::RECORD, 1);
 
         // Assert
-        $row = $this->pdo->query("SELECT key, data, deleted_at, revision FROM records WHERE id = '" . self::RECORD . "'")?->fetch(\PDO::FETCH_ASSOC);
-        self::assertIsArray($row);
-        self::assertNull($row['key']);
-        self::assertNull($row['data']);
-        self::assertNotNull($row['deleted_at']);
-        self::assertSame(2, $row['revision']);
+        $id = self::RECORD;
+        self::assertNull($this->scalar("SELECT key FROM records WHERE id = '$id'"));
+        self::assertNull($this->scalar("SELECT data FROM records WHERE id = '$id'"));
+        self::assertNotNull($this->scalar("SELECT deleted_at FROM records WHERE id = '$id'"));
+        self::assertSame(2, $this->scalar("SELECT revision FROM records WHERE id = '$id'"));
     }
 
     public function testEndsTheSharesAndClearsTheirKeys(): void

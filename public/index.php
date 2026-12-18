@@ -89,12 +89,12 @@ if (strlen($secret) < 32) {
     exit;
 }
 
+$mailer = new LogMailer();
 $limiter = new RateLimiter($pdo);
 $login = new LoginService($pdo, $limiter);
 $sessions = new SessionService($pdo, $login);
 $authenticator = new TokenAuthenticator($pdo);
 $devices = new DeviceService($pdo, $mailer, $login, $limiter);
-$mailer = new LogMailer();
 $mfa = new MfaService($pdo, $login, $limiter, box: new SecretBox($secret));
 $recovery = new RecoveryService($pdo, $limiter, $mfa, $mailer);
 $store = new RecordStore($pdo);
