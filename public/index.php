@@ -25,6 +25,9 @@ use OwnPass\Auth\ListDevicesHandler;
 use OwnPass\Auth\LoginHandler;
 use OwnPass\Auth\LoginService;
 use OwnPass\Auth\LogMailer;
+use OwnPass\Auth\SmtpMailer;
+use Symfony\Component\Mailer\Mailer as SymfonyMailer;
+use Symfony\Component\Mailer\Transport;
 use OwnPass\Auth\LogoutHandler;
 use OwnPass\Auth\PreloginHandler;
 use OwnPass\Auth\BeginTotpHandler;
@@ -89,7 +92,10 @@ if (strlen($secret) < 32) {
     exit;
 }
 
-$mailer = new LogMailer();
+$mailDsn = (string) getenv('MAIL_DSN');
+$mailer = $mailDsn === ''
+    ? new LogMailer()
+    : new SmtpMailer(new SymfonyMailer(Transport::fromDsn($mailDsn)), (string) (getenv('MAIL_FROM') ?: 'OwnPass <no-reply@localhost>'));
 $limiter = new RateLimiter($pdo);
 $login = new LoginService($pdo, $limiter);
 $sessions = new SessionService($pdo, $login);

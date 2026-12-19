@@ -10,7 +10,8 @@
         "laminas/laminas-diactoros": "^3.5",
         "laminas/laminas-httphandlerrunner": "^2.11",
         "psr/http-server-handler": "^1.0",
-        "psr/http-server-middleware": "^1.0"
+        "psr/http-server-middleware": "^1.0",
+        "symfony/mailer": "^7.3"
     },
     "require-dev": {
         "phpunit/phpunit": "^12.0",
