@@ -10,6 +10,7 @@ use OwnPass\Auth\Mailer;
 use OwnPass\Auth\Tokens;
 use OwnPass\Directory\DirectoryService;
 use OwnPass\Http\ProblemException;
+use OwnPass\Record\RecordStore;
 use PDO;
 
 /** Accounts, invitations and clients, for administrators. The data of an account stays unreadable to them. */
@@ -70,8 +71,11 @@ class AdminService
             if ($account['status'] === 'active' && $account['role'] === 'admin') {
                 $this->assertAnotherAdmin($accountId, 'The last administrator cannot be deactivated');
             }
+            // Recipients lose sight of the owner's shared items: their next sync shows tombstones.
+            $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
             $this->pdo->prepare("UPDATE accounts SET status = 'inactive' WHERE id = ?")->execute([$accountId]);
             $this->pdo->prepare('DELETE FROM tokens WHERE account_id = ?')->execute([$accountId]);
+            RecordStore::touchSharesOf($this->pdo, $accountId);
 
             return null;
         });
@@ -81,7 +85,9 @@ class AdminService
     {
         $this->inTransaction(function () use ($accountId): null {
             $this->lockedAccount($accountId);
+            $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
             $this->pdo->prepare("UPDATE accounts SET status = 'active' WHERE id = ?")->execute([$accountId]);
+            RecordStore::touchSharesOf($this->pdo, $accountId);
 
             return null;
         });

@@ -47,7 +47,7 @@ class RecordStore
     {
         $sql = self::SELECT . ' WHERE (r.owner_id = :me OR s.recipient_id IS NOT NULL)'
             . ' AND GREATEST(r.change_seq, COALESCE(s.change_seq, 0)) > :since'
-            . ($tombstones ? '' : ' AND r.deleted_at IS NULL AND (r.owner_id = :me OR s.removed_at IS NULL)')
+            . ($tombstones ? '' : " AND r.deleted_at IS NULL AND (r.owner_id = :me OR (s.removed_at IS NULL AND o.status = 'active'))")
             . ' ORDER BY seq LIMIT :limit';
         $statement = $this->pdo->prepare($sql);
         $statement->bindValue('me', $viewerId);
@@ -118,8 +118,9 @@ class RecordStore
     {
         $owner = $row['owner_id'] === $viewerId;
         $deletedAt = $row['deleted_at'] ?? null;
-        if (!$owner && $deletedAt === null && $row['removed_at'] !== null) {
-            $deletedAt = $row['removed_at'];
+        if (!$owner && $deletedAt === null && self::unreachable($row)) {
+            // An ended share, or an owner who was deactivated: the recipient sees a tombstone (crypto-spec 7.8).
+            $deletedAt = $row['removed_at'] ?? $row['updated_at'];
         }
         $live = $deletedAt === null;
 
@@ -146,6 +147,28 @@ class RecordStore
     }
 
     /**
+     * Whether a recipient can no longer open the record: the share ended, or its owner is not active.
+     *
+     * @param array<string, mixed> $row a row of find() or feed()
+     */
+    public static function unreachable(array $row): bool
+    {
+        return $row['removed_at'] !== null || ($row['owner_status'] ?? 'active') !== 'active';
+    }
+
+    /**
+     * Lets the recipients' devices look again at every live share of an owner, after the owner was deactivated or
+     * activated. Take lockSequence() first.
+     */
+    public static function touchSharesOf(PDO $pdo, string $ownerId): void
+    {
+        $pdo->prepare(
+            "UPDATE record_shares SET change_seq = nextval('change_seq') WHERE removed_at IS NULL"
+            . ' AND record_id IN (SELECT id FROM records WHERE owner_id = ?)',
+        )->execute([$ownerId]);
+    }
+
+    /**
      * @param array<string, mixed> $row
      * @return array{recipientId: string, access: string, createdAt: string}
      */
@@ -159,7 +182,7 @@ class RecordStore
     }
 
     private const SELECT = 'SELECT r.id, r.owner_id, r.key, r.data, r.revision, r.created_at, r.updated_at, r.deleted_at,'
-        . ' s.access AS share_access, s.key AS share_key, s.removed_at, o.public_key AS owner_public_key,'
+        . ' s.access AS share_access, s.key AS share_key, s.removed_at, o.public_key AS owner_public_key, o.status AS owner_status,'
         . ' GREATEST(r.change_seq, COALESCE(s.change_seq, 0)) AS seq'
         . ' FROM records r JOIN accounts o ON o.id = r.owner_id'
         . ' LEFT JOIN record_shares s ON s.record_id = r.id AND s.recipient_id = :me';

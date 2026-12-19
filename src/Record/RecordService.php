@@ -179,7 +179,7 @@ class RecordService
      */
     public static function gone(array $row, string $viewerId): bool
     {
-        return $row['deleted_at'] !== null || ($row['owner_id'] !== $viewerId && $row['removed_at'] !== null);
+        return $row['deleted_at'] !== null || ($row['owner_id'] !== $viewerId && RecordStore::unreachable($row));
     }
 
     public static function notFound(): ProblemException
