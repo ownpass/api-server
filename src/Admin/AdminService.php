@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OwnPass\Admin;
 
 use OwnPass\Auth\LoginService;
+use OwnPass\Auth\MailLink;
 use OwnPass\Auth\Mailer;
 use OwnPass\Auth\Tokens;
 use OwnPass\Directory\DirectoryService;
@@ -186,11 +187,14 @@ class AdminService
 
     private function mailInvitation(string $email, string $name, string $token): void
     {
+        $url = rtrim($this->publicUrl, '/') . '/register?invitation=' . $token;
         $this->mailer->send(
             $email,
             'You are invited to OwnPass',
             "Hello $name,\n\nYou were invited to an OwnPass server. Create your account here, within "
-            . self::INVITATION_DAYS . " days:\n" . rtrim($this->publicUrl, '/') . '/register?invitation=' . $token . "\n",
+            . self::INVITATION_DAYS . " days:\n" . $url . "\n",
+            null,
+            new MailLink('Create your account', $url),
         );
     }
 

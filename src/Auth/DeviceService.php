@@ -204,6 +204,7 @@ final class DeviceService
             (string) $statement->fetchColumn(),
             'Your OwnPass activation code',
             "Your activation code is {$code}. It is valid for 15 minutes.",
+            $code,
         );
     }
 }

@@ -65,7 +65,7 @@ abstract class DatabaseTestCase extends TestCase
             {
             }
 
-            public function send(string $to, string $subject, string $body): void
+            public function send(string $to, string $subject, string $body, ?string $code = null, ?\OwnPass\Auth\MailLink $link = null): void
             {
                 $this->test->recordMail($body);
             }

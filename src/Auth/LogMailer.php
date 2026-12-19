@@ -19,7 +19,7 @@ final class LogMailer implements Mailer
         $this->log = ($log ?? static fn (string $line) => error_log($line))(...);
     }
 
-    public function send(string $to, string $subject, string $body): void
+    public function send(string $to, string $subject, string $body, ?string $code = null, ?MailLink $link = null): void
     {
         ($this->log)(sprintf('[mail] not sent, no MAIL_DSN is set: to=%s subject=%s', $to, $subject));
     }
