@@ -60,6 +60,11 @@ final class Router implements RequestHandlerInterface
             throw new ProblemException(404, 'not_found', 'Not found');
         } catch (ProblemException $e) {
             return Problem::response($e);
+        } catch (\Throwable $e) {
+            // The details go to the log, never to the client.
+            error_log(sprintf('Uncaught %s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine()));
+
+            return Problem::response(new ProblemException(500, 'internal_error', 'Internal server error'));
         }
     }
 }

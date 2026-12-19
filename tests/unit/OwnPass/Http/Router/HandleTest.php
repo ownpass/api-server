@@ -73,4 +73,30 @@ final class HandleTest extends TestCase
         // Assert
         self::assertSame('{"id":"abc-123"}', (string) $response->getBody());
     }
+
+    public function testAnUnexpectedErrorIsAProblem500ThatOnlyTheLogExplains(): void
+    {
+        // Arrange
+        $router = new Router();
+        $router->add('GET', '/v1/broken', new class implements \Psr\Http\Server\RequestHandlerInterface {
+            public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
+            {
+                throw new \RuntimeException('secret database detail');
+            }
+        });
+        $log = (string) tempnam(sys_get_temp_dir(), 'log');
+        $previous = (string) ini_set('error_log', $log);
+
+        // Act
+        $response = $router->handle(new ServerRequest([], [], '/v1/broken', 'GET'));
+
+        // Assert
+        ini_set('error_log', $previous);
+        $logged = (string) file_get_contents($log);
+        unlink($log);
+        self::assertSame(500, $response->getStatusCode());
+        self::assertStringContainsString('"code":"internal_error"', (string) $response->getBody());
+        self::assertStringNotContainsString('secret database detail', (string) $response->getBody());
+        self::assertStringContainsString('secret database detail', $logged);
+    }
 }

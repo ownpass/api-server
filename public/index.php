@@ -78,6 +78,16 @@ use OwnPass\Http\TrustedProxies;
 
 require __DIR__ . '/../vendor/autoload.php';
 
+// Failures while starting up (an unreachable database, say) also answer with problem+json.
+set_exception_handler(static function (Throwable $e): void {
+    error_log(sprintf('Uncaught %s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine()));
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/problem+json');
+    }
+    echo '{"type":"about:blank","title":"Internal server error","status":500,"code":"internal_error"}';
+});
+
 $pdo = new PDO(
     (string) getenv('DATABASE_URL'),
     (string) getenv('DATABASE_USER'),
