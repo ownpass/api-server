@@ -186,4 +186,19 @@ final class RotateKeysTest extends SessionTestCase
         self::assertSame(401, $problem->status);
         self::assertSame(1, $this->scalar("SELECT revision FROM records WHERE id = '" . self::RECORD . "'"));
     }
+
+    public function testAFullRotationIgnoresSharesThatEnded(): void
+    {
+        // Arrange
+        $this->share();
+        $this->pdo->exec('UPDATE record_shares SET key = NULL, removed_at = now()');
+        $request = $this->request([['id' => self::RECORD, 'expectedRevision' => 1, 'key' => self::enc('N'), 'data' => self::enc('Q'), 'shares' => []]]);
+
+        // Act
+        $this->accounts->rotateKeys($this->access, $request);
+
+        // Assert
+        self::assertSame(self::enc('Q'), $this->scalar("SELECT data FROM records WHERE id = '" . self::RECORD . "'"));
+        self::assertNull($this->scalar('SELECT key FROM record_shares'));
+    }
 }

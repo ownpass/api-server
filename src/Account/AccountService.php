@@ -111,6 +111,8 @@ class AccountService
 
         $this->pdo->beginTransaction();
         try {
+            // As for every write of records: change_seq has to follow the commit order.
+            $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
             $this->pdo->prepare('SELECT id FROM accounts WHERE id = ? FOR UPDATE')->execute([$auth->accountId]);
 
             $live = $this->pdo->prepare('SELECT id, revision FROM records WHERE owner_id = ? AND deleted_at IS NULL FOR UPDATE');
@@ -170,7 +172,7 @@ class AccountService
         if ($record->data === null) {
             return false;
         }
-        $statement = $this->pdo->prepare('SELECT recipient_id FROM record_shares WHERE record_id = ?');
+        $statement = $this->pdo->prepare('SELECT recipient_id FROM record_shares WHERE record_id = ? AND removed_at IS NULL');
         $statement->execute([$record->id]);
         $existing = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
         $sent = array_column($record->shares ?? [], 'recipientId');
