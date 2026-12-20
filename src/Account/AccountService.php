@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace OwnPass\Account;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use OwnPass\Auth\AuthContext;
 use OwnPass\Auth\LoginService;
 use OwnPass\Auth\PreloginHandler;
 use OwnPass\Auth\RateLimiter;
 use OwnPass\Auth\Tokens;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Text;
+use OwnPass\Database\Time;
 use OwnPass\Http\ProblemException;
-use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 /** The signed in account: profile, keys, password, recovery key and vault key rotation. */
 class AccountService
@@ -29,8 +32,8 @@ class AccountService
         $this->limiter->hit('invitation:ip:' . $remoteAddress, 30, 900);
 
         $row = $this->db->fetchAssociative(
-            'SELECT name, email, role FROM invitations WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > now()',
-            [Tokens::hash($token)],
+            'SELECT name, email, role FROM invitations WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > ?',
+            [Tokens::hash($token), Time::at()],
         );
         if (!is_array($row)) {
             throw new ProblemException(404, 'not_found', 'Not found');
@@ -49,7 +52,11 @@ class AccountService
     public function update(AuthContext $auth, ?string $name, ?string $email): array
     {
         try {
-            $this->db->executeStatement('UPDATE accounts SET name = COALESCE(?, name), email = COALESCE(?, email) WHERE id = ?', [$name, $email, $auth->accountId]);
+            $this->db->executeStatement(
+                'UPDATE accounts SET name = COALESCE(?, name), name_key = COALESCE(?, name_key),'
+                . ' email = COALESCE(?, email), email_key = COALESCE(?, email_key) WHERE id = ?',
+                [$name, $name === null ? null : Text::key($name), $email, $email === null ? null : Text::key($email), $auth->accountId],
+            );
         } catch (UniqueConstraintViolationException) {
             throw new ProblemException(409, 'already_exists', 'That email address is already in use');
         }
@@ -106,11 +113,11 @@ class AccountService
         $this->db->beginTransaction();
         try {
             // As for every write of records: change_seq has to follow the commit order.
-            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
-            $this->db->executeStatement('SELECT id FROM accounts WHERE id = ? FOR UPDATE', [$auth->accountId]);
+            Locks::records($this->db);
+            Locks::account($this->db, $auth->accountId);
 
             $revisions = [];
-            foreach ($this->db->fetchAllAssociative('SELECT id, revision FROM records WHERE owner_id = ? AND deleted_at IS NULL FOR UPDATE', [$auth->accountId]) as $row) {
+            foreach ($this->db->fetchAllAssociative('SELECT id, revision FROM records WHERE owner_id = ? AND deleted_at IS NULL', [$auth->accountId]) as $row) {
                 $revisions[(string) $row['id']] = (int) $row['revision'];
             }
 
@@ -176,15 +183,14 @@ class AccountService
     private function rotateRecord(RotatedRecord $record): void
     {
         $this->db->executeStatement(
-            "UPDATE records SET key = ?, data = COALESCE(?, data), revision = revision + 1,"
-            . " change_seq = nextval('change_seq'), updated_at = now() WHERE id = ?",
-            [$record->key, $record->data, $record->id],
+            'UPDATE records SET record_key = ?, data = COALESCE(?, data), revision = revision + 1, change_seq = ?, updated_at = ? WHERE id = ?',
+            [$record->key, $record->data, Locks::nextChange($this->db), Time::at(), $record->id],
         );
 
         foreach ($record->shares ?? [] as $row) {
             $this->db->executeStatement(
-                "UPDATE record_shares SET key = ?, access = ?, change_seq = nextval('change_seq') WHERE record_id = ? AND recipient_id = ?",
-                [$row['key'], $row['access'], $record->id, $row['recipientId']],
+                'UPDATE record_shares SET share_key = ?, access = ?, change_seq = ? WHERE record_id = ? AND recipient_id = ?',
+                [$row['key'], $row['access'], Locks::nextChange($this->db), $record->id, $row['recipientId']],
             );
         }
     }

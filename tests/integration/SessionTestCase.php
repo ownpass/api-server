@@ -70,9 +70,9 @@ abstract class SessionTestCase extends DatabaseTestCase
     {
         $accountId = self::FOREIGN_ACCOUNT;
         $this->db->executeStatement(
-            'INSERT INTO accounts (id, name, email, role, status, kdf, auth_verifier, protected_vault_key, public_key,'
+            'INSERT INTO accounts (id, name, name_key, email, email_key, role, status, kdf, auth_verifier, protected_vault_key, public_key,'
             . " encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key)"
-            . " SELECT ?, 'Bob', 'bob@example.com', 'user', status, kdf, auth_verifier, protected_vault_key, public_key,"
+            . " SELECT ?, 'Bob', 'bob', 'bob@example.com', 'bob@example.com', 'user', status, kdf, auth_verifier, protected_vault_key, public_key,"
             . ' encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key FROM accounts LIMIT 1',
             [$accountId],
         );

@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace OwnPass\Directory;
 
-use OwnPass\Auth\AuthContext;
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use OwnPass\Auth\AuthContext;
+use OwnPass\Database\Text;
+use OwnPass\Http\ProblemException;
 
 /** Finding accounts to share with. Only active accounts, never the caller, and only what sharing needs. */
 class DirectoryService
@@ -25,13 +26,13 @@ class DirectoryService
         $where = ["status = 'active'", 'id <> :me'];
         $params = ['me' => $auth->accountId];
         if ($query !== null && $query !== '') {
-            $where[] = '(name ILIKE :q OR email::text ILIKE :q)';
-            $params['q'] = '%' . addcslashes($query, '\\%_') . '%';
+            $where[] = "(name_key LIKE :q ESCAPE '!' OR email_key LIKE :q ESCAPE '!')";
+            $params['q'] = '%' . strtr(Text::key($query), ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
         }
 
         $rows = $this->db->fetchAllAssociative(
             'SELECT id, name, email, public_key FROM accounts WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY lower(name), email, id LIMIT :limit OFFSET :offset',
+            . ' ORDER BY name_key, email_key, id LIMIT :limit OFFSET :offset',
             $params + ['limit' => $limit + 1, 'offset' => $offset],
             ['limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER],
         );

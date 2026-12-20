@@ -24,7 +24,7 @@ final class RotateKeysTest extends SessionTestCase
         parent::setUp();
         $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
         $this->db->executeStatement(
-            'INSERT INTO records (id, owner_id, key, data) VALUES (?, ?, ?, ?)',
+            'INSERT INTO records (id, owner_id, record_key, data, change_seq) VALUES (?, ?, ?, ?, 0)',
             [self::RECORD, $this->access->accountId, self::enc('K'), self::enc('P')],
         );
     }
@@ -48,7 +48,7 @@ final class RotateKeysTest extends SessionTestCase
     {
         $this->foreignAccount();
         $this->db->executeStatement(
-            "INSERT INTO record_shares (record_id, recipient_id, access, key) VALUES (?, ?, 'view', ?)",
+            "INSERT INTO record_shares (record_id, recipient_id, access, share_key, change_seq) VALUES (?, ?, 'view', ?, 0)",
             [self::RECORD, self::FOREIGN_ACCOUNT, self::enc('S')],
         );
     }
@@ -65,7 +65,7 @@ final class RotateKeysTest extends SessionTestCase
         self::assertSame(self::enc('V'), $this->scalar('SELECT protected_vault_key FROM accounts WHERE id = ' . "'{$this->access->accountId}'"));
         self::assertSame(self::enc('R'), $this->scalar("SELECT recovery_protected_vault_key FROM accounts WHERE id = '{$this->access->accountId}'"));
         self::assertSame(self::enc('E'), $this->scalar("SELECT encrypted_private_key FROM accounts WHERE id = '{$this->access->accountId}'"));
-        self::assertSame(self::enc('N'), $this->scalar("SELECT key FROM records WHERE id = '" . self::RECORD . "'"));
+        self::assertSame(self::enc('N'), $this->scalar("SELECT record_key FROM records WHERE id = '" . self::RECORD . "'"));
     }
 
     public function testALightRotationLeavesTheDataAndBumpsTheRevision(): void
@@ -95,7 +95,7 @@ final class RotateKeysTest extends SessionTestCase
 
         // Assert
         self::assertSame(self::enc('Q'), $this->scalar("SELECT data FROM records WHERE id = '" . self::RECORD . "'"));
-        self::assertSame(self::enc('T'), $this->scalar("SELECT key FROM record_shares WHERE record_id = '" . self::RECORD . "'"));
+        self::assertSame(self::enc('T'), $this->scalar("SELECT share_key FROM record_shares WHERE record_id = '" . self::RECORD . "'"));
     }
 
     public function testAMovedRevisionRejectsTheWholeRequestAndNamesTheRecord(): void
@@ -117,13 +117,13 @@ final class RotateKeysTest extends SessionTestCase
     {
         // Arrange
         $this->db->executeStatement("UPDATE records SET revision = 2 WHERE id = '" . self::RECORD . "'");
-        $before = $this->scalar("SELECT protected_vault_key || (SELECT key FROM records) FROM accounts WHERE id = '{$this->access->accountId}'");
+        $before = $this->scalar("SELECT protected_vault_key || (SELECT record_key FROM records) FROM accounts WHERE id = '{$this->access->accountId}'");
 
         // Act
         $this->problemOf(fn () => $this->accounts->rotateKeys($this->access, $this->request()));
 
         // Assert
-        self::assertSame($before, $this->scalar("SELECT protected_vault_key || (SELECT key FROM records) FROM accounts WHERE id = '{$this->access->accountId}'"));
+        self::assertSame($before, $this->scalar("SELECT protected_vault_key || (SELECT record_key FROM records) FROM accounts WHERE id = '{$this->access->accountId}'"));
     }
 
     public function testARecordLeftOutOfTheRequestIsAConflict(): void
@@ -154,7 +154,7 @@ final class RotateKeysTest extends SessionTestCase
     public function testADeletedRecordNeedsNoRotation(): void
     {
         // Arrange
-        $this->db->executeStatement("UPDATE records SET key = NULL, data = NULL, deleted_at = now() WHERE id = '" . self::RECORD . "'");
+        $this->db->executeStatement("UPDATE records SET record_key = NULL, data = NULL, deleted_at = CURRENT_TIMESTAMP WHERE id = '" . self::RECORD . "'");
         $request = $this->request([]);
 
         // Act
@@ -195,7 +195,7 @@ final class RotateKeysTest extends SessionTestCase
     {
         // Arrange
         $this->share();
-        $this->db->executeStatement('UPDATE record_shares SET key = NULL, removed_at = now()');
+        $this->db->executeStatement('UPDATE record_shares SET share_key = NULL, removed_at = CURRENT_TIMESTAMP');
         $request = $this->request([['id' => self::RECORD, 'expectedRevision' => 1, 'key' => self::enc('N'), 'data' => self::enc('Q'), 'shares' => []]]);
 
         // Act
@@ -203,6 +203,6 @@ final class RotateKeysTest extends SessionTestCase
 
         // Assert
         self::assertSame(self::enc('Q'), $this->scalar("SELECT data FROM records WHERE id = '" . self::RECORD . "'"));
-        self::assertNull($this->scalar('SELECT key FROM record_shares'));
+        self::assertNull($this->scalar('SELECT share_key FROM record_shares'));
     }
 }

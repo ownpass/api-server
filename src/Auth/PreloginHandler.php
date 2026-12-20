@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace OwnPass\Auth;
 
-use Laminas\Diactoros\Response\JsonResponse;
-use OwnPass\Http\Fields;
 use Doctrine\DBAL\Connection;
+use Laminas\Diactoros\Response\JsonResponse;
+use OwnPass\Database\Text;
+use OwnPass\Http\Fields;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -57,7 +58,7 @@ final class PreloginHandler implements RequestHandlerInterface
             'version' => 1, 'algorithm' => 'argon2id', 'memoryKiB' => 65536, 'iterations' => 3, 'parallelism' => 1,
             'salt' => self::fakeSalt($this->serverSecret, $email),
         ];
-        $stored = $this->db->fetchOne('SELECT kdf FROM accounts WHERE email = ?', [$email]);
+        $stored = $this->db->fetchOne('SELECT kdf FROM accounts WHERE email_key = ?', [Text::key($email)]);
         if (is_string($stored)) {
             $kdf = self::ordered(json_decode($stored, true, flags: JSON_THROW_ON_ERROR));
         }

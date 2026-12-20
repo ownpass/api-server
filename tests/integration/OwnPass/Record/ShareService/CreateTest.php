@@ -24,7 +24,7 @@ final class CreateTest extends RecordTestCase
         // Assert
         self::assertSame($this->bobId, $share['recipientId']);
         self::assertSame('edit', $share['access']);
-        self::assertSame(self::enc('S'), $this->scalar('SELECT key FROM record_shares'));
+        self::assertSame(self::enc('S'), $this->scalar('SELECT share_key FROM record_shares'));
     }
 
     public function testDoesNotChangeTheRevision(): void

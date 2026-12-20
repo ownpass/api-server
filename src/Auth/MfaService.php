@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace OwnPass\Auth;
 
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\Connection;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Time;
+use OwnPass\Http\ProblemException;
 
 /** TOTP as a second login factor: setting it up and turning it off, and finishing a login with a code. */
 class MfaService
@@ -25,7 +27,7 @@ class MfaService
     public function begin(AuthContext $auth): array
     {
         $account = $this->lockedAccount($auth->accountId);
-        if ($account['mfa_enabled'] === true) {
+        if ((bool) $account['mfa_enabled']) {
             throw new ProblemException(409, 'already_exists', 'A second factor is already on');
         }
 
@@ -47,7 +49,7 @@ class MfaService
 
         $account = $this->lockedAccount($auth->accountId);
         $pending = $account['totp_pending_secret'];
-        if ($account['mfa_enabled'] === true || $pending === null) {
+        if ((bool) $account['mfa_enabled'] || $pending === null) {
             $this->db->rollBack();
             throw new ProblemException(400, 'validation_failed', 'The request is not valid', [['field' => 'code', 'message' => 'No setup in progress']]);
         }
@@ -140,7 +142,7 @@ class MfaService
         }
 
         $plain = strtoupper(str_replace(['-', ' '], '', $code));
-        $used = $this->db->executeStatement('UPDATE totp_backup_codes SET used_at = now() WHERE account_id = ? AND code_hash = ? AND used_at IS NULL', [$account['id'], Tokens::hash($plain)]);
+        $used = $this->db->executeStatement('UPDATE totp_backup_codes SET used_at = ? WHERE account_id = ? AND code_hash = ? AND used_at IS NULL', [Time::at(), $account['id'], Tokens::hash($plain)]);
         return $used === 1;
     }
 
@@ -157,7 +159,8 @@ class MfaService
     private function lockedAccount(string $accountId): array
     {
         $this->db->beginTransaction();
-        $account = $this->db->fetchAssociative('SELECT * FROM accounts WHERE id = ? FOR UPDATE', [$accountId]);
+        Locks::account($this->db, $accountId);
+        $account = $this->db->fetchAssociative('SELECT * FROM accounts WHERE id = ?', [$accountId]);
         if (!is_array($account)) {
             $this->db->rollBack();
             throw new ProblemException(401, 'unauthorized', 'Unauthorized', headers: ['WWW-Authenticate' => 'Bearer']);

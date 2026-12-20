@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Account\AccountService;
 
+use OwnPass\Database\Time;
 use OwnPass\Account\AccountService;
 use OwnPass\Auth\Tokens;
 use OwnPass\Http\ProblemException;
@@ -29,9 +30,9 @@ final class InvitationTest extends SessionTestCase
     {
         $token = Tokens::generate();
         $this->db->executeStatement(
-            "INSERT INTO invitations (id, email, name, role, token_hash, expires_at, accepted_at)"
-            . " VALUES (?, 'carol@example.com', 'Carol', 'user', ?, now() + interval '1 day', NULL)",
-            [Tokens::uuid(), Tokens::hash($token)],
+            "INSERT INTO invitations (id, email, email_key, name, name_key, role, token_hash, expires_at, accepted_at)"
+            . " VALUES (?, 'carol@example.com', 'carol@example.com', 'Carol', 'carol', 'user', ?, ?, NULL)",
+            [Tokens::uuid(), Tokens::hash($token), Time::at(86400)],
         );
         if ($sql !== '') {
             $this->db->executeStatement($sql);
@@ -67,7 +68,7 @@ final class InvitationTest extends SessionTestCase
     public function testAnAcceptedInvitationIsNotFound(): void
     {
         // Arrange
-        $token = $this->invite('UPDATE invitations SET accepted_at = now()');
+        $token = $this->invite('UPDATE invitations SET accepted_at = CURRENT_TIMESTAMP');
 
         // Act
         $problem = $this->problemOf(fn () => $this->accounts->invitation($token, '10.0.0.1'));
@@ -79,7 +80,7 @@ final class InvitationTest extends SessionTestCase
     public function testAnExpiredInvitationIsNotFound(): void
     {
         // Arrange
-        $token = $this->invite("UPDATE invitations SET expires_at = now() - interval '1 minute'");
+        $token = $this->invite("UPDATE invitations SET expires_at = '" . Time::at(-60) . "'");
 
         // Act
         $problem = $this->problemOf(fn () => $this->accounts->invitation($token, '10.0.0.1'));

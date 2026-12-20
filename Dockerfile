@@ -19,9 +19,11 @@ COPY public public
 COPY resources resources
 COPY src src
 RUN composer dump-autoload --no-dev --optimize
+# Where an SQLite database lives. A new volume mounted here takes over the owner.
+RUN install -d -o www-data -g www-data -m 0700 /data
 EXPOSE 8080
-# Brings the database up to date before serving.
-CMD ["sh", "-c", "php bin/migrate && exec apache2-foreground"]
+# Brings the database up to date before serving, as the user Apache runs as, who has to be able to write an SQLite file.
+CMD ["sh", "-c", "su -s /bin/sh www-data -c 'php bin/migrate' && exec apache2-foreground"]
 
 # Development: the source is mounted over /app. Last, so that a build without a target gives this one.
 FROM php:8.4-cli-alpine AS dev

@@ -23,7 +23,7 @@ final class DisableTest extends SessionTestCase
         $this->mfa->disable($this->access, self::AUTH_KEY);
 
         // Assert
-        self::assertFalse($this->scalar('SELECT mfa_enabled FROM accounts'));
+        self::assertFalse((bool) $this->scalar('SELECT mfa_enabled FROM accounts'));
         self::assertSame(0, $this->scalar('SELECT count(*) FROM totp_backup_codes'));
     }
 
@@ -38,6 +38,6 @@ final class DisableTest extends SessionTestCase
 
         // Assert
         self::assertSame(401, $problem->status);
-        self::assertTrue($this->scalar('SELECT mfa_enabled FROM accounts'));
+        self::assertTrue((bool) $this->scalar('SELECT mfa_enabled FROM accounts'));
     }
 }

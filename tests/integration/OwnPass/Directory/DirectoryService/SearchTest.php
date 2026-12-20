@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Directory\DirectoryService;
 
+use OwnPass\Database\Text;
 use OwnPass\Directory\DirectoryService;
 use OwnPass\Tests\Integration\SessionTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -25,11 +26,11 @@ final class SearchTest extends SessionTestCase
     private function addAccount(string $id, string $name, string $email, string $status = 'active'): void
     {
         $this->db->executeStatement(
-            "INSERT INTO accounts (id, name, email, role, status, kdf, auth_verifier, protected_vault_key, public_key,"
+            "INSERT INTO accounts (id, name, name_key, email, email_key, role, status, kdf, auth_verifier, protected_vault_key, public_key,"
             . " encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key)"
-            . " SELECT ?, ?, ?, 'user', ?, kdf, auth_verifier, protected_vault_key, public_key,"
+            . " SELECT ?, ?, ?, ?, ?, 'user', ?, kdf, auth_verifier, protected_vault_key, public_key,"
             . " encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key FROM accounts WHERE email = 'alice@example.com'",
-            [$id, $name, $email, $status],
+            [$id, $name, Text::key($name), $email, Text::key($email), $status],
         );
     }
 

@@ -24,7 +24,7 @@ final class LeaveTest extends RecordTestCase
 
         // Assert
         self::assertSame(404, $this->problemOf(fn () => $this->records->get($this->bob, self::RECORD))->status);
-        self::assertNull($this->scalar('SELECT key FROM record_shares'));
+        self::assertNull($this->scalar('SELECT share_key FROM record_shares'));
     }
 
     public function testTheOwnersOtherDevicesSeeTheShareList(): void
@@ -53,7 +53,7 @@ final class LeaveTest extends RecordTestCase
 
         // Assert
         self::assertSame(403, $problem->status);
-        self::assertSame(self::enc('S'), $this->scalar('SELECT key FROM record_shares'));
+        self::assertSame(self::enc('S'), $this->scalar('SELECT share_key FROM record_shares'));
     }
 
     public function testARecipientCannotRemoveSomeoneElse(): void

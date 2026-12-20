@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace OwnPass\Record;
 
-use OwnPass\Auth\AuthContext;
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use OwnPass\Auth\AuthContext;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Time;
+use OwnPass\Http\ProblemException;
 
 /** Records and their sync feed (crypto-spec section 7). The server only ever sees ciphertext. */
 class RecordService
@@ -61,8 +63,11 @@ class RecordService
     {
         $this->db->beginTransaction();
         try {
-            $this->store->lockSequence();
-            $this->db->executeStatement('INSERT INTO records (id, owner_id, key, data) VALUES (?, ?, ?, ?)', [$id, $auth->accountId, $key, $data]);
+            Locks::records($this->db);
+            $this->db->executeStatement(
+                'INSERT INTO records (id, owner_id, record_key, data, change_seq) VALUES (?, ?, ?, ?, ?)',
+                [$id, $auth->accountId, $key, $data, Locks::nextChange($this->db)],
+            );
             $record = $this->view($auth, $id);
             $this->db->commit();
 
@@ -96,8 +101,8 @@ class RecordService
     {
         $this->db->beginTransaction();
         try {
-            $this->store->lockSequence();
-            $row = $this->store->find($auth->accountId, $id, lock: true);
+            Locks::records($this->db);
+            $row = $this->store->find($auth->accountId, $id);
             if ($row === null || self::gone($row, $auth->accountId)) {
                 throw self::notFound();
             }
@@ -113,9 +118,8 @@ class RecordService
             }
 
             $this->db->executeStatement(
-                "UPDATE records SET key = COALESCE(?, key), data = ?, revision = revision + 1,"
-                . " change_seq = nextval('change_seq'), updated_at = now() WHERE id = ?",
-                [$key, $data, $id],
+                'UPDATE records SET record_key = COALESCE(?, record_key), data = ?, revision = revision + 1, change_seq = ?, updated_at = ? WHERE id = ?',
+                [$key, $data, Locks::nextChange($this->db), Time::at(), $id],
             );
             $record = $this->view($auth, $id);
             $this->db->commit();
@@ -132,8 +136,8 @@ class RecordService
     {
         $this->db->beginTransaction();
         try {
-            $this->store->lockSequence();
-            $row = $this->store->find($auth->accountId, $id, lock: true);
+            Locks::records($this->db);
+            $row = $this->store->find($auth->accountId, $id);
             if ($row === null || ($row['owner_id'] !== $auth->accountId && self::gone($row, $auth->accountId))) {
                 throw self::notFound();
             }
@@ -150,10 +154,10 @@ class RecordService
             }
 
             $this->store->endShares($id);
+            $now = Time::at();
             $this->db->executeStatement(
-                "UPDATE records SET key = NULL, data = NULL, deleted_at = now(), revision = revision + 1,"
-                . " change_seq = nextval('change_seq'), updated_at = now() WHERE id = ?",
-                [$id],
+                'UPDATE records SET record_key = NULL, data = NULL, deleted_at = ?, revision = revision + 1, change_seq = ?, updated_at = ? WHERE id = ?',
+                [$now, Locks::nextChange($this->db), $now, $id],
             );
             $this->db->commit();
         } catch (\Throwable $e) {

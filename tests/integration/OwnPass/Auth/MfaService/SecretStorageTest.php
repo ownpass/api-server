@@ -39,7 +39,7 @@ final class SecretStorageTest extends SessionTestCase
         self::assertStringStartsWith('enc1:', $pendingStored);
         self::assertStringNotContainsString($begin['secret'], $pendingStored);
         self::assertStringStartsWith('enc1:', (string) $this->scalar('SELECT totp_secret FROM accounts'));
-        self::assertTrue($this->scalar('SELECT mfa_enabled FROM accounts'));
+        self::assertTrue((bool) $this->scalar('SELECT mfa_enabled FROM accounts'));
     }
 
     public function testALoginWithAnEncryptedSecretAcceptsTheRightCode(): void

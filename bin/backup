@@ -1,0 +1,28 @@
+<?php
+
+declare(strict_types=1);
+
+// Writes a consistent copy of an SQLite database to standard output, while the server keeps running:
+// php bin/backup > ownpass.sqlite. For Postgres use pg_dump.
+
+use Doctrine\DBAL\Platforms\SQLitePlatform;
+use OwnPass\Database\ConnectionFactory;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$db = ConnectionFactory::fromEnvironment();
+if (!$db->getDatabasePlatform() instanceof SQLitePlatform) {
+    fwrite(STDERR, "bin/backup is for SQLite. Back up this database with its own tools, such as pg_dump.\n");
+    exit(1);
+}
+
+$copy = sys_get_temp_dir() . '/ownpass-backup-' . getmypid() . '.sqlite';
+umask(0077);
+try {
+    $db->executeStatement('VACUUM INTO ?', [$copy]);
+    readfile($copy);
+} finally {
+    if (is_file($copy)) {
+        unlink($copy);
+    }
+}

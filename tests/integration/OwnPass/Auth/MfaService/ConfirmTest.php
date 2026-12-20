@@ -25,7 +25,7 @@ final class ConfirmTest extends SessionTestCase
         // Assert
         self::assertCount(10, $result['backupCodes']);
         self::assertMatchesRegularExpression('/^[A-Z2-7]{5}-[A-Z2-7]{5}$/', $result['backupCodes'][0]);
-        self::assertTrue($this->scalar('SELECT mfa_enabled FROM accounts'));
+        self::assertTrue((bool) $this->scalar('SELECT mfa_enabled FROM accounts'));
     }
 
     public function testAWrongCodeIsRefusedAndTheFactorStaysOff(): void
@@ -39,7 +39,7 @@ final class ConfirmTest extends SessionTestCase
 
         // Assert
         self::assertSame(400, $problem->status);
-        self::assertFalse($this->scalar('SELECT mfa_enabled FROM accounts'));
+        self::assertFalse((bool) $this->scalar('SELECT mfa_enabled FROM accounts'));
     }
 
     public function testWithoutABeginTheCodeIsRefused(): void

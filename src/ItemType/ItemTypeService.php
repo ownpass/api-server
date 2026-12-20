@@ -37,7 +37,7 @@ class ItemTypeService
     public function create(array $definition): array
     {
         try {
-            $this->db->executeStatement('INSERT INTO item_types (id, definition) VALUES (?, ?::jsonb)', [$definition['id'], json_encode($definition, JSON_THROW_ON_ERROR)]);
+            $this->db->executeStatement('INSERT INTO item_types (id, definition) VALUES (?, ?)', [$definition['id'], json_encode($definition, JSON_THROW_ON_ERROR)]);
         } catch (UniqueConstraintViolationException) {
             throw new ProblemException(409, 'already_exists', 'An item type with this id already exists');
         }
@@ -54,7 +54,7 @@ class ItemTypeService
         if ($definition['id'] !== $id) {
             throw new ProblemException(400, 'validation_failed', 'The request is not valid', [['field' => 'id', 'message' => 'Must match the id in the path']]);
         }
-        $statement = $this->db->executeStatement('UPDATE item_types SET definition = ?::jsonb WHERE id = ?', [json_encode($definition, JSON_THROW_ON_ERROR), $id]);
+        $statement = $this->db->executeStatement('UPDATE item_types SET definition = ? WHERE id = ?', [json_encode($definition, JSON_THROW_ON_ERROR), $id]);
         if ($statement !== 1) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }

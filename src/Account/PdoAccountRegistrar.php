@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace OwnPass\Account;
 
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Text;
+use OwnPass\Database\Time;
+use OwnPass\Http\ProblemException;
 
 final class PdoAccountRegistrar implements AccountRegistrar
 {
@@ -19,19 +22,20 @@ final class PdoAccountRegistrar implements AccountRegistrar
         $this->db->beginTransaction();
         try {
             // Serializes registrations, so two requests cannot both become the first administrator.
-            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7001)');
+            Locks::named($this->db, 'registration');
 
             [$email, $name, $role] = $this->identity($data);
 
-            $insert = 'INSERT INTO accounts (id, email, name, role, status, kdf, auth_verifier, protected_vault_key, public_key,'
-                . ' encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key)'
-                . " VALUES (?, ?, ?, ?, 'active', ?::jsonb, ?, ?, ?, ?, ?, ?) RETURNING created_at";
+            $insert = 'INSERT INTO accounts (id, email, email_key, name, name_key, role, status, kdf, auth_verifier, protected_vault_key,'
+                . ' public_key, encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key, created_at)'
+                . " VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)";
+            $createdAt = Time::at();
             try {
-                $createdAt = (string) $this->db->fetchOne($insert, [
-                    $data->accountId, $email, $name, $role, json_encode($data->kdf, JSON_THROW_ON_ERROR),
+                $this->db->executeStatement($insert, [
+                    $data->accountId, $email, Text::key($email), $name, Text::key($name), $role, json_encode($data->kdf, JSON_THROW_ON_ERROR),
                     password_hash($data->authKey, PASSWORD_ARGON2ID), $data->protectedVaultKey, $data->publicKey,
                     $data->encryptedPrivateKey, password_hash($data->recoveryAuthKey, PASSWORD_ARGON2ID),
-                    $data->recoveryProtectedVaultKey,
+                    $data->recoveryProtectedVaultKey, $createdAt,
                 ]);
             } catch (UniqueConstraintViolationException) {
                 throw new ProblemException(409, 'already_exists', 'The account already exists');
@@ -53,7 +57,7 @@ final class PdoAccountRegistrar implements AccountRegistrar
             'status' => 'active',
             'mfaEnabled' => false,
             'publicKey' => $data->publicKey,
-            'createdAt' => (new \DateTimeImmutable($createdAt))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'),
+            'createdAt' => Time::read($createdAt)->format('Y-m-d\TH:i:s\Z'),
         ];
     }
 
@@ -68,14 +72,18 @@ final class PdoAccountRegistrar implements AccountRegistrar
             return [$data->email, $data->name, 'admin'];
         }
 
+        // Under the registration lock, so nobody else can accept it between the two statements.
+        $now = Time::at();
+        $hash = hash('sha256', $data->invitationToken);
         $invitation = $this->db->fetchAssociative(
-            'UPDATE invitations SET accepted_at = now()'
-            . ' WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > now() RETURNING email, name, role',
-            [hash('sha256', $data->invitationToken)],
+            'SELECT email, name, role FROM invitations WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > ?',
+            [$hash, $now],
         );
         if (!is_array($invitation)) {
             throw new ProblemException(403, 'registration_closed', 'The invitation is not valid');
         }
+
+        $this->db->executeStatement('UPDATE invitations SET accepted_at = ?, open_email_key = NULL WHERE token_hash = ?', [$now, $hash]);
 
         return [(string) $invitation['email'], (string) $invitation['name'], (string) $invitation['role']];
     }

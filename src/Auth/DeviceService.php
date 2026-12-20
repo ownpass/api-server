@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace OwnPass\Auth;
 
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\Connection;
+use OwnPass\Database\Time;
+use OwnPass\Http\ProblemException;
 
 /** Registering a device, and activating it with the code that was emailed. */
 final class DeviceService
@@ -43,10 +44,10 @@ final class DeviceService
             $this->db->executeStatement(
                 'INSERT INTO devices (id, account_id, client_id, name, description, remote_address, user_agent,'
                 . ' device_token_hash, activation_code_hash, activation_code_expires_at)'
-                . " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, now() + (? || ' seconds')::interval)",
+                . " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     $id, $auth->accountId, $clientId, $name, $description, $remoteAddress, mb_substr($userAgent, 0, 255),
-                    Tokens::hash($deviceToken), Tokens::hash($code), self::CODE_SECONDS,
+                    Tokens::hash($deviceToken), Tokens::hash($code), Time::at(self::CODE_SECONDS),
                 ],
             );
             if ($auth->kind === 'pending') {
@@ -75,7 +76,7 @@ final class DeviceService
         $device = $this->ownDevice($auth, $deviceId);
 
         $expired = $device['activation_code_hash'] === null
-            || strtotime((string) $device['activation_code_expires_at']) < time()
+            || (string) $device['activation_code_expires_at'] < Time::at()
             || (int) $device['activation_attempts'] >= self::MAX_ATTEMPTS;
         if ($expired) {
             throw new ProblemException(401, 'invalid_credentials', 'Invalid credentials');
@@ -128,9 +129,9 @@ final class DeviceService
 
         $code = $this->newCode();
         $this->db->executeStatement(
-            "UPDATE devices SET activation_code_hash = ?, activation_code_expires_at = now() + (? || ' seconds')::interval,"
+            "UPDATE devices SET activation_code_hash = ?, activation_code_expires_at = ?,"
             . ' activation_attempts = 0 WHERE id = ?',
-            [Tokens::hash($code), self::CODE_SECONDS, $deviceId],
+            [Tokens::hash($code), Time::at(self::CODE_SECONDS), $deviceId],
         );
 
         $this->mailCode($auth->accountId, $code);
@@ -171,7 +172,7 @@ final class DeviceService
             'id' => $d['id'],
             'name' => $d['name'],
             'clientId' => $d['client_id'],
-            'active' => $d['active'],
+            'active' => (bool) $d['active'],
             'current' => $id === $currentDeviceId,
             'createdAt' => LoginService::time((string) $d['created_at']),
             'lastSeenAt' => $d['last_seen_at'] === null ? null : LoginService::time((string) $d['last_seen_at']),

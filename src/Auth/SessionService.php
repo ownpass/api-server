@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace OwnPass\Auth;
 
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\Connection;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Time;
+use OwnPass\Http\ProblemException;
 
 /** Refresh token rotation and logout. */
 final class SessionService
@@ -19,10 +21,11 @@ final class SessionService
     {
         $this->db->beginTransaction();
         try {
+            $hash = Tokens::hash($refreshToken);
+            Locks::token($this->db, $hash);
             $row = $this->db->fetchAssociative(
-                "SELECT t.id, t.account_id, t.device_id, t.session_id, t.client_id, t.used_at, t.expires_at > now() AS live"
-                . " FROM tokens t WHERE t.kind = 'refresh' AND t.token_hash = ? FOR UPDATE",
-                [Tokens::hash($refreshToken)],
+                "SELECT id, account_id, device_id, session_id, client_id, used_at, expires_at FROM tokens WHERE kind = 'refresh' AND token_hash = ?",
+                [$hash],
             );
 
             if (!is_array($row)) {
@@ -35,7 +38,7 @@ final class SessionService
                 $this->db->commit();
                 throw self::invalid();
             }
-            if ($row['live'] !== true) {
+            if ((string) $row['expires_at'] <= Time::at()) {
                 $this->db->commit();
                 throw self::invalid();
             }
@@ -50,7 +53,7 @@ final class SessionService
                 throw self::invalid();
             }
 
-            $this->db->executeStatement('UPDATE tokens SET used_at = now() WHERE id = ?', [$row['id']]);
+            $this->db->executeStatement('UPDATE tokens SET used_at = ? WHERE id = ?', [Time::at(), $row['id']]);
             $this->db->executeStatement("DELETE FROM tokens WHERE session_id = ? AND kind = 'access'", [$row['session_id']]);
             $session = $this->login->issueSession(
                 (string) $row['account_id'],

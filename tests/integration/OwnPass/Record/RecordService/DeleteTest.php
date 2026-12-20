@@ -23,7 +23,7 @@ final class DeleteTest extends RecordTestCase
 
         // Assert
         $id = self::RECORD;
-        self::assertNull($this->scalar("SELECT key FROM records WHERE id = '$id'"));
+        self::assertNull($this->scalar("SELECT record_key FROM records WHERE id = '$id'"));
         self::assertNull($this->scalar("SELECT data FROM records WHERE id = '$id'"));
         self::assertNotNull($this->scalar("SELECT deleted_at FROM records WHERE id = '$id'"));
         self::assertSame(2, $this->scalar("SELECT revision FROM records WHERE id = '$id'"));
@@ -39,7 +39,7 @@ final class DeleteTest extends RecordTestCase
         $this->records->delete($this->access, self::RECORD, 1);
 
         // Assert
-        self::assertSame(1, $this->scalar('SELECT count(*) FROM record_shares WHERE removed_at IS NOT NULL AND key IS NULL'));
+        self::assertSame(1, $this->scalar('SELECT count(*) FROM record_shares WHERE removed_at IS NOT NULL AND share_key IS NULL'));
     }
 
     public function testAStaleRevisionIs412(): void

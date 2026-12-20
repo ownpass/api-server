@@ -24,7 +24,7 @@ final class UpdateAccessTest extends RecordTestCase
 
         // Assert
         self::assertSame('edit', $share['access']);
-        self::assertSame(self::enc('S'), $this->scalar('SELECT key FROM record_shares'));
+        self::assertSame(self::enc('S'), $this->scalar('SELECT share_key FROM record_shares'));
     }
 
     public function testTheRecipientSeesTheNewAccessInTheirFeed(): void

@@ -9,30 +9,31 @@ use OwnPass\Account\RegisterRequestValidator;
 use OwnPass\Auth\Mailer;
 use OwnPass\Tests\Unit\OwnPass\Account\RegisterRequestValidator\ValidateTest;
 use Doctrine\DBAL\Connection;
-use OwnPass\Database\ConnectionFactory;
 use OwnPass\Database\Migrations;
 use PHPUnit\Framework\TestCase;
 
-/** A scratch schema with the real migrations, dropped after each test. Needs the `db` service. */
+/** A scratch database with the real migrations, dropped after each test. */
 abstract class DatabaseTestCase extends TestCase
 {
     public const AUTH_KEY = 'ST6C_HRGSlkmiBdiPSBTxeuOLMSpiLT-4XnsawENUx0';
 
     protected Connection $db;
 
+    private ScratchDatabase $scratch;
+
     /** @var list<string> the bodies of the mails that were sent */
     protected array $mails = [];
 
     protected function setUp(): void
     {
-        $this->db = ConnectionFactory::fromEnvironment();
-        $this->db->executeStatement('DROP SCHEMA IF EXISTS scratch CASCADE; CREATE SCHEMA scratch; SET search_path TO scratch, public');
+        $this->scratch = ScratchDatabase::open();
+        $this->db = $this->scratch->db;
         Migrations::migrate($this->db);
     }
 
     protected function tearDown(): void
     {
-        $this->db->executeStatement('SET search_path TO public; DROP SCHEMA IF EXISTS scratch CASCADE');
+        $this->scratch->drop();
     }
 
     protected function createAccount(string $email = 'alice@example.com'): string

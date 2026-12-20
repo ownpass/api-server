@@ -79,7 +79,7 @@ final class UpdateTest extends RecordTestCase
         // Assert
         self::assertSame(self::enc('B'), $record['data']);
         self::assertSame(self::enc('S'), $record['key']);
-        self::assertSame(self::enc('K'), $this->scalar("SELECT key FROM records WHERE id = '" . self::RECORD . "'"));
+        self::assertSame(self::enc('K'), $this->scalar("SELECT record_key FROM records WHERE id = '" . self::RECORD . "'"));
     }
 
     public function testARecipientWithViewAccessIsForbidden(): void

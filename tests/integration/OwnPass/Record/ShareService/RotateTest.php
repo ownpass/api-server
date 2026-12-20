@@ -44,7 +44,7 @@ final class RotateTest extends RecordTestCase
         // Assert
         self::assertSame([], $record['shares']);
         self::assertSame(404, $this->problemOf(fn () => $this->records->get($this->bob, self::RECORD))->status);
-        self::assertNull($this->scalar('SELECT key FROM record_shares'));
+        self::assertNull($this->scalar('SELECT share_key FROM record_shares'));
     }
 
     public function testTheRevokedRecipientLearnsOfItThroughTheirFeed(): void
@@ -74,8 +74,8 @@ final class RotateTest extends RecordTestCase
 
         // Assert
         self::assertSame(412, $problem->status);
-        self::assertSame(self::enc('K'), $this->scalar("SELECT key FROM records WHERE id = '" . self::RECORD . "'"));
-        self::assertSame(self::enc('S'), $this->scalar('SELECT key FROM record_shares'));
+        self::assertSame(self::enc('K'), $this->scalar("SELECT record_key FROM records WHERE id = '" . self::RECORD . "'"));
+        self::assertSame(self::enc('S'), $this->scalar('SELECT share_key FROM record_shares'));
     }
 
     public function testABadRecipientRollsBackTheWholeRotation(): void
@@ -94,7 +94,7 @@ final class RotateTest extends RecordTestCase
         self::assertSame(400, $problem->status);
         self::assertSame('shares[1].recipientId', $problem->errors[0]['field']);
         self::assertSame(1, $this->scalar("SELECT revision FROM records WHERE id = '" . self::RECORD . "'"));
-        self::assertSame(self::enc('S'), $this->scalar('SELECT key FROM record_shares'));
+        self::assertSame(self::enc('S'), $this->scalar('SELECT share_key FROM record_shares'));
     }
 
     public function testARecipientListedTwiceIsRejected(): void

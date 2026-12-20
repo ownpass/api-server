@@ -31,6 +31,10 @@ jobs:
           docker run --rm --network host -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
           -e DATABASE_URL="postgresql://localhost/ownpass" -e DATABASE_USER=ownpass -e DATABASE_PASSWORD=ownpass
           test sh -c "composer install --no-interaction && vendor/bin/phpunit && vendor/bin/phpstan analyse --no-progress"
+      # The same tests on SQLite.
+      - run: >
+          docker run --rm -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
+          -e DATABASE_URL="sqlite:////tmp/ownpass.sqlite" test vendor/bin/phpunit
 
   publish:
     needs: test

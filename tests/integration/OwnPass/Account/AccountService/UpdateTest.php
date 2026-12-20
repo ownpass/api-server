@@ -39,14 +39,14 @@ final class UpdateTest extends SessionTestCase
     public function testChangesTheEmailAndNoKeyOrSalt(): void
     {
         // Arrange
-        $before = $this->scalar('SELECT kdf::text || auth_verifier || protected_vault_key FROM accounts');
+        $before = $this->scalar('SELECT CAST(kdf AS TEXT) || auth_verifier || protected_vault_key FROM accounts');
 
         // Act
         $account = $this->accounts->update($this->access, null, 'alice@new.example.com');
 
         // Assert
         self::assertSame('alice@new.example.com', $account['email']);
-        self::assertSame($before, $this->scalar('SELECT kdf::text || auth_verifier || protected_vault_key FROM accounts'));
+        self::assertSame($before, $this->scalar('SELECT CAST(kdf AS TEXT) || auth_verifier || protected_vault_key FROM accounts'));
     }
 
     public function testAnEmailOfAnotherAccountIsRefusedWhateverTheCase(): void

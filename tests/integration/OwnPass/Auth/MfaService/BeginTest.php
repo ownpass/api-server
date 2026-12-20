@@ -33,7 +33,7 @@ final class BeginTest extends SessionTestCase
         $this->mfa->begin($this->access);
 
         // Act
-        $enabled = $this->scalar('SELECT mfa_enabled FROM accounts');
+        $enabled = (bool) $this->scalar('SELECT mfa_enabled FROM accounts');
 
         // Assert
         self::assertFalse($enabled);

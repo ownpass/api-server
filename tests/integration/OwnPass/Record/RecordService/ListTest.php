@@ -174,7 +174,7 @@ final class ListTest extends RecordTestCase
         // Arrange
         $this->create();
         $cursor = $this->cursorOf($this->access);
-        $this->db->executeStatement("UPDATE sync_state SET tombstone_floor = (SELECT last_value FROM change_seq) + 5");
+        $this->db->executeStatement("UPDATE sync_state SET tombstone_floor = change_seq + 5");
 
         // Act
         $problem = $this->problemOf(fn () => $this->records->list($this->access, $cursor, 100));

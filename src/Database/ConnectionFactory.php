@@ -4,17 +4,18 @@ declare(strict_types=1);
 
 namespace OwnPass\Database;
 
+use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Tools\DsnParser;
 
-/** Makes the database connection from a URL such as "postgresql://db/ownpass". */
+/** Makes the database connection from a URL: "sqlite:////data/ownpass.sqlite" or "postgresql://db/ownpass". */
 final class ConnectionFactory
 {
     /** A user name and password given separately need no escaping, unlike those inside the URL. */
     public static function create(string $url, string $user = '', string $password = ''): Connection
     {
-        $params = (new DsnParser(['postgresql' => 'pdo_pgsql']))->parse($url);
+        $params = (new DsnParser(['postgresql' => 'pdo_pgsql', 'sqlite' => 'pdo_sqlite']))->parse($url);
         if ($user !== '') {
             $params['user'] = $user;
         }
@@ -22,7 +23,7 @@ final class ConnectionFactory
             $params['password'] = $password;
         }
 
-        return DriverManager::getConnection($params);
+        return DriverManager::getConnection($params, (new Configuration())->setMiddlewares([new ConnectionSetup()]));
     }
 
     public static function fromEnvironment(): Connection

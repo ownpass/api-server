@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace OwnPass\Admin;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\ParameterType;
 use OwnPass\Auth\LoginService;
 use OwnPass\Auth\MailLink;
 use OwnPass\Auth\Mailer;
 use OwnPass\Auth\Tokens;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Text;
+use OwnPass\Database\Time;
 use OwnPass\Directory\DirectoryService;
 use OwnPass\Http\ProblemException;
 use OwnPass\Record\RecordStore;
-use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\ParameterType;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 /** Accounts, invitations and clients, for administrators. The data of an account stays unreadable to them. */
 class AdminService
@@ -36,9 +39,9 @@ class AdminService
     {
         $offset = $cursor === null ? 0 : DirectoryService::offset($cursor);
         $rows = $this->db->fetchAllAssociative(
-            "SELECT * FROM (SELECT id, name, email, role, status, NULL::timestamptz AS invited_at, last_login_at FROM accounts"
-            . " UNION ALL SELECT id, name, email, role, 'invited', created_at, NULL FROM invitations WHERE accepted_at IS NULL) AS everyone"
-            . ' ORDER BY lower(name), email, id LIMIT :limit OFFSET :offset',
+            "SELECT * FROM (SELECT id, name, name_key, email, email_key, role, status, created_at AS invited_at, last_login_at FROM accounts"
+            . " UNION ALL SELECT id, name, name_key, email, email_key, role, 'invited', created_at, NULL FROM invitations WHERE accepted_at IS NULL) AS everyone"
+            . ' ORDER BY name_key, email_key, id LIMIT :limit OFFSET :offset',
             ['limit' => $limit + 1, 'offset' => $offset],
             ['limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER],
         );
@@ -72,7 +75,6 @@ class AdminService
                 $this->assertAnotherAdmin($accountId, 'The last administrator cannot be deactivated');
             }
             // Recipients lose sight of the owner's shared items: their next sync shows tombstones.
-            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
             $this->db->executeStatement("UPDATE accounts SET status = 'inactive' WHERE id = ?", [$accountId]);
             $this->db->executeStatement('DELETE FROM tokens WHERE account_id = ?', [$accountId]);
             RecordStore::touchSharesOf($this->db, $accountId);
@@ -85,7 +87,6 @@ class AdminService
     {
         $this->inTransaction(function () use ($accountId): null {
             $this->lockedAccount($accountId);
-            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
             $this->db->executeStatement("UPDATE accounts SET status = 'active' WHERE id = ?", [$accountId]);
             RecordStore::touchSharesOf($this->db, $accountId);
 
@@ -101,13 +102,19 @@ class AdminService
 
         $this->db->beginTransaction();
         try {
-            if ($this->db->fetchOne('SELECT 1 FROM accounts WHERE email = ?', [$email]) !== false) {
+            // First a write: two invitations for one address wait for each other, and SQLite wants it before a read.
+            Locks::named($this->db, 'registration');
+            if ($this->db->fetchOne('SELECT 1 FROM accounts WHERE email_key = ?', [Text::key($email)]) !== false) {
                 throw new ProblemException(409, 'already_exists', 'There is already an account with this email address');
             }
-            $insert = 'INSERT INTO invitations (id, email, name, role, token_hash, invited_by, expires_at)'
-                . " VALUES (?, ?, ?, ?, ?, ?, now() + (? || ' days')::interval) RETURNING created_at";
+            $insert = 'INSERT INTO invitations (id, email, email_key, open_email_key, name, name_key, role, token_hash, invited_by, created_at, expires_at)'
+                . ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+            $createdAt = Time::at();
             try {
-                $createdAt = (string) $this->db->fetchOne($insert, [$id, $email, $name, $role, Tokens::hash($token), $invitedBy, self::INVITATION_DAYS]);
+                $this->db->executeStatement($insert, [
+                    $id, $email, Text::key($email), Text::key($email), $name, Text::key($name), $role, Tokens::hash($token), $invitedBy,
+                    $createdAt, Time::at(self::INVITATION_DAYS * 86400),
+                ]);
             } catch (UniqueConstraintViolationException) {
                 throw new ProblemException(409, 'already_exists', 'This email address already has an open invitation');
             }
@@ -136,12 +143,12 @@ class AdminService
     public function resendInvitation(string $invitationId): void
     {
         $token = Tokens::generate();
-        $row = $this->db->fetchAssociative(
-            "UPDATE invitations SET token_hash = ?, expires_at = now() + (? || ' days')::interval"
-            . ' WHERE id = ? AND accepted_at IS NULL RETURNING email, name',
-            [Tokens::hash($token), self::INVITATION_DAYS, $invitationId],
+        $updated = $this->db->executeStatement(
+            'UPDATE invitations SET token_hash = ?, expires_at = ? WHERE id = ? AND accepted_at IS NULL',
+            [Tokens::hash($token), Time::at(self::INVITATION_DAYS * 86400), $invitationId],
         );
-        if (!is_array($row)) {
+        $row = $this->db->fetchAssociative('SELECT email, name FROM invitations WHERE id = ?', [$invitationId]);
+        if ((int) $updated !== 1 || $row === false) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
 
@@ -162,11 +169,8 @@ class AdminService
     public function setClientEnabled(string $clientId, bool $enabled): array
     {
         return $this->inTransaction(function () use ($clientId, $enabled): array {
-            $row = $this->db->fetchAssociative(
-                'UPDATE clients SET enabled = ? WHERE id = ? RETURNING id, name, enabled',
-                [$enabled, $clientId],
-                [ParameterType::BOOLEAN, ParameterType::STRING],
-            );
+            $this->db->executeStatement('UPDATE clients SET enabled = ? WHERE id = ?', [$enabled, $clientId], [ParameterType::BOOLEAN, ParameterType::STRING]);
+            $row = $this->db->fetchAssociative('SELECT id, name, enabled FROM clients WHERE id = ?', [$clientId]);
             if (!is_array($row)) {
                 throw new ProblemException(404, 'not_found', 'Not found');
             }
@@ -194,9 +198,10 @@ class AdminService
     /** @return array<string, mixed> the locked account row */
     private function lockedAccount(string $accountId): array
     {
-        // Serializes role and status changes, so two administrators cannot remove each other at the same time.
-        $this->db->executeQuery('SELECT pg_advisory_xact_lock(7003)');
-        $account = $this->db->fetchAssociative('SELECT id, name, email, role, status, last_login_at FROM accounts WHERE id = ? FOR UPDATE', [$accountId]);
+        // Serializes role and status changes, so two administrators cannot remove each other at the same time. It is the
+        // records lock because deactivating and activating write change numbers too.
+        Locks::records($this->db);
+        $account = $this->db->fetchAssociative('SELECT id, name, email, role, status, last_login_at FROM accounts WHERE id = ?', [$accountId]);
         if (!is_array($account)) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
@@ -218,7 +223,7 @@ class AdminService
     private static function summary(array $row): array
     {
         $summary = ['id' => $row['id'], 'name' => $row['name'], 'email' => $row['email'], 'role' => $row['role'], 'status' => $row['status']];
-        if ($row['invited_at'] !== null) {
+        if ($row['status'] === 'invited') {
             $summary['invitedAt'] = LoginService::time((string) $row['invited_at']);
         }
         if ($row['status'] !== 'invited') {

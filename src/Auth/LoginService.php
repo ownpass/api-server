@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace OwnPass\Auth;
 
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\Connection;
+use OwnPass\Database\Text;
+use OwnPass\Database\Time;
+use OwnPass\Http\ProblemException;
 
 /** The login flow of openapi.yaml: credentials, then device, then second factor, then a session. */
 final class LoginService
@@ -24,7 +26,7 @@ final class LoginService
         $this->limiter->hit('login:ip:' . $remoteAddress, 60, 900);
         $this->limiter->hit('login:email:' . strtolower($email), 10, 900);
 
-        $account = $this->db->fetchAssociative('SELECT * FROM accounts WHERE email = ?', [$email]);
+        $account = $this->db->fetchAssociative('SELECT * FROM accounts WHERE email_key = ?', [Text::key($email)]);
 
         if (!is_array($account)) {
             // Same work as a real check, so an unknown address costs the same time.
@@ -46,7 +48,7 @@ final class LoginService
             $device = is_array($row) ? $row : null;
         }
 
-        if ($device === null || $device['active'] !== true) {
+        if ($device === null || !$device['active']) {
             return $this->pending($account, 'device_required', $clientId, $device === null ? null : (string) $device['id']);
         }
 
@@ -61,7 +63,7 @@ final class LoginService
      */
     public function afterDevice(array $account, string $deviceId, string $clientId): array
     {
-        if ($account['mfa_enabled'] === true) {
+        if ((bool) $account['mfa_enabled']) {
             return $this->pending($account, 'mfa_required', $clientId, $deviceId);
         }
 
@@ -85,8 +87,8 @@ final class LoginService
      */
     public function authenticated(array $account, string $deviceId, string $clientId): array
     {
-        $this->db->executeStatement('UPDATE accounts SET last_login_at = now() WHERE id = ?', [$account['id']]);
-        $this->db->executeStatement('UPDATE devices SET last_seen_at = now() WHERE id = ?', [$deviceId]);
+        $this->db->executeStatement('UPDATE accounts SET last_login_at = ? WHERE id = ?', [Time::at(), $account['id']]);
+        $this->db->executeStatement('UPDATE devices SET last_seen_at = ? WHERE id = ?', [Time::at(), $deviceId]);
 
         return [
             'status' => 'authenticated',
@@ -109,12 +111,12 @@ final class LoginService
      */
     public function issueSession(string $accountId, string $deviceId, string $clientId, string $sessionId): array
     {
-        $insert = 'INSERT INTO tokens (id, kind, token_hash, account_id, device_id, session_id, client_id, expires_at)'
-            . " VALUES (?, ?, ?, ?, ?, ?, ?, now() + (? || ' seconds')::interval) RETURNING expires_at";
+        $insert = 'INSERT INTO tokens (id, kind, token_hash, account_id, device_id, session_id, client_id, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
         $out = [];
         foreach ([['access', self::ACCESS_SECONDS], ['refresh', self::REFRESH_SECONDS]] as [$kind, $seconds]) {
             $token = Tokens::generate();
-            $expiresAt = $this->db->fetchOne($insert, [Tokens::uuid(), $kind, Tokens::hash($token), $accountId, $deviceId, $sessionId, $clientId, $seconds]);
+            $expiresAt = Time::at($seconds);
+            $this->db->executeStatement($insert, [Tokens::uuid(), $kind, Tokens::hash($token), $accountId, $deviceId, $sessionId, $clientId, $expiresAt]);
             $out[$kind . 'Token'] = $token;
             $out[$kind . 'TokenExpiresAt'] = self::time((string) $expiresAt);
         }
@@ -129,10 +131,11 @@ final class LoginService
     private function pending(array $account, string $step, string $clientId, ?string $deviceId): array
     {
         $token = Tokens::generate();
-        $expiresAt = $this->db->fetchOne(
-            "INSERT INTO tokens (id, kind, token_hash, account_id, device_id, session_id, step, client_id, expires_at)"
-            . " VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, now() + (? || ' seconds')::interval) RETURNING expires_at",
-            [Tokens::uuid(), Tokens::hash($token), $account['id'], $deviceId, Tokens::uuid(), $step, $clientId, self::PENDING_SECONDS],
+        $expiresAt = Time::at(self::PENDING_SECONDS);
+        $this->db->executeStatement(
+            'INSERT INTO tokens (id, kind, token_hash, account_id, device_id, session_id, step, client_id, expires_at)'
+            . " VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
+            [Tokens::uuid(), Tokens::hash($token), $account['id'], $deviceId, Tokens::uuid(), $step, $clientId, $expiresAt],
         );
 
         return ['status' => $step, 'pendingToken' => $token, 'pendingTokenExpiresAt' => self::time((string) $expiresAt)];
@@ -157,7 +160,7 @@ final class LoginService
             'email' => $account['email'],
             'role' => $account['role'],
             'status' => $account['status'],
-            'mfaEnabled' => $account['mfa_enabled'],
+            'mfaEnabled' => (bool) $account['mfa_enabled'],
             'publicKey' => $account['public_key'],
             'createdAt' => self::time((string) $account['created_at']),
         ];
@@ -165,7 +168,7 @@ final class LoginService
 
     public static function time(string $timestamp): string
     {
-        return (new \DateTimeImmutable($timestamp))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+        return Time::read($timestamp)->format('Y-m-d\TH:i:s\Z');
     }
 
     private static function invalidCredentials(): ProblemException

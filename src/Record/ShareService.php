@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace OwnPass\Record;
 
-use OwnPass\Auth\AuthContext;
-use OwnPass\Http\ProblemException;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use OwnPass\Auth\AuthContext;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Time;
+use OwnPass\Http\ProblemException;
 
 /** Sharing a record with other accounts of the server (crypto-spec 7.8). The share keys are ciphertext to the server. */
 class ShareService
@@ -35,7 +37,7 @@ class ShareService
             $this->ownRecord($auth, $recordId, lock: true);
             $this->assertRecipient($auth, $recipientId);
 
-            $row = $this->db->fetchAssociative('SELECT removed_at FROM record_shares WHERE record_id = ? AND recipient_id = ? FOR UPDATE', [$recordId, $recipientId]);
+            $row = $this->db->fetchAssociative('SELECT removed_at FROM record_shares WHERE record_id = ? AND recipient_id = ?', [$recordId, $recipientId]);
             if (is_array($row) && $row['removed_at'] === null) {
                 throw new ProblemException(409, 'already_exists', 'The record is already shared with this account');
             }
@@ -53,9 +55,8 @@ class ShareService
         return $this->inTransaction(function () use ($auth, $recordId, $recipientId, $access): array {
             $this->ownRecord($auth, $recordId, lock: true);
             $changed = $this->db->executeStatement(
-                "UPDATE record_shares SET access = ?, change_seq = nextval('change_seq')"
-                . ' WHERE record_id = ? AND recipient_id = ? AND removed_at IS NULL',
-                [$access, $recordId, $recipientId],
+                'UPDATE record_shares SET access = ?, change_seq = ? WHERE record_id = ? AND recipient_id = ? AND removed_at IS NULL',
+                [$access, Locks::nextChange($this->db), $recordId, $recipientId],
             );
             if ($changed !== 1) {
                 throw RecordService::notFound();
@@ -70,8 +71,8 @@ class ShareService
     public function leave(AuthContext $auth, string $recordId, string $recipientId): void
     {
         $this->inTransaction(function () use ($auth, $recordId, $recipientId): null {
-            $this->store->lockSequence();
-            $row = $this->store->find($auth->accountId, $recordId, lock: true);
+            Locks::records($this->db);
+            $row = $this->store->find($auth->accountId, $recordId);
             if ($row === null || RecordService::gone($row, $auth->accountId)) {
                 throw RecordService::notFound();
             }
@@ -79,9 +80,8 @@ class ShareService
                 throw new ProblemException(403, 'forbidden', 'Not allowed');
             }
             $this->db->executeStatement(
-                "UPDATE record_shares SET key = NULL, removed_at = now(), change_seq = nextval('change_seq')"
-                . ' WHERE record_id = ? AND recipient_id = ? AND removed_at IS NULL',
-                [$recordId, $recipientId],
+                'UPDATE record_shares SET share_key = NULL, removed_at = ?, change_seq = ? WHERE record_id = ? AND recipient_id = ? AND removed_at IS NULL',
+                [Time::at(), Locks::nextChange($this->db), $recordId, $recipientId],
             );
             $this->store->touch($recordId);
 
@@ -113,21 +113,19 @@ class ShareService
                 $this->assertRecipient($auth, $share['recipientId'], "shares[$index].recipientId");
             }
 
+            $now = Time::at();
             $this->db->executeStatement(
-                "UPDATE records SET key = ?, data = ?, revision = revision + 1, change_seq = nextval('change_seq'), updated_at = now()"
-                . ' WHERE id = ?',
-                [$key, $data, $recordId],
+                'UPDATE records SET record_key = ?, data = ?, revision = revision + 1, change_seq = ?, updated_at = ? WHERE id = ?',
+                [$key, $data, Locks::nextChange($this->db), $now, $recordId],
             );
             // An empty list would become NOT IN (NULL), which matches nothing: without anyone to keep, every share ends.
-            $ended = "UPDATE record_shares SET key = NULL, removed_at = now(), change_seq = nextval('change_seq')"
-                . ' WHERE record_id = ? AND removed_at IS NULL';
             if ($kept === []) {
-                $this->db->executeStatement($ended, [$recordId]);
+                $this->store->endShares($recordId);
             } else {
                 $this->db->executeStatement(
-                    $ended . ' AND recipient_id NOT IN (?)',
-                    [$recordId, array_keys($kept)],
-                    [ParameterType::STRING, ArrayParameterType::STRING],
+                    'UPDATE record_shares SET share_key = NULL, removed_at = ?, change_seq = ? WHERE record_id = ? AND removed_at IS NULL AND recipient_id NOT IN (?)',
+                    [$now, Locks::nextChange($this->db), $recordId, array_keys($kept)],
+                    [ParameterType::STRING, ParameterType::INTEGER, ParameterType::STRING, ArrayParameterType::STRING],
                 );
             }
             foreach ($shares as $share) {
@@ -149,9 +147,9 @@ class ShareService
     private function ownRecord(AuthContext $auth, string $recordId, bool $lock = false): array
     {
         if ($lock) {
-            $this->store->lockSequence();
+            Locks::records($this->db);
         }
-        $row = $this->store->find($auth->accountId, $recordId, $lock);
+        $row = $this->store->find($auth->accountId, $recordId);
         if ($row === null || RecordService::gone($row, $auth->accountId)) {
             throw RecordService::notFound();
         }
@@ -172,14 +170,24 @@ class ShareService
         }
     }
 
+    /** A share that had ended starts again, with a new date. Only for a transaction that holds Locks::records(). */
     private function writeShare(string $recordId, string $recipientId, string $access, string $key): void
     {
+        $seq = Locks::nextChange($this->db);
+        $existing = $this->db->fetchAssociative('SELECT removed_at FROM record_shares WHERE record_id = ? AND recipient_id = ?', [$recordId, $recipientId]);
+        if ($existing === false) {
+            $this->db->executeStatement(
+                'INSERT INTO record_shares (record_id, recipient_id, access, share_key, change_seq) VALUES (?, ?, ?, ?, ?)',
+                [$recordId, $recipientId, $access, $key, $seq],
+            );
+
+            return;
+        }
         $this->db->executeStatement(
-            "INSERT INTO record_shares (record_id, recipient_id, access, key) VALUES (?, ?, ?, ?)"
-            . " ON CONFLICT (record_id, recipient_id) DO UPDATE SET access = excluded.access, key = excluded.key,"
-            . " removed_at = NULL, created_at = CASE WHEN record_shares.removed_at IS NULL THEN record_shares.created_at ELSE now() END,"
-            . " change_seq = nextval('change_seq')",
-            [$recordId, $recipientId, $access, $key],
+            'UPDATE record_shares SET access = ?, share_key = ?, removed_at = NULL, change_seq = ?'
+            . ($existing['removed_at'] === null ? '' : ', created_at = CURRENT_TIMESTAMP')
+            . ' WHERE record_id = ? AND recipient_id = ?',
+            [$access, $key, $seq, $recordId, $recipientId],
         );
     }
 

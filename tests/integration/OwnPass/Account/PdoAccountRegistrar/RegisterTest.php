@@ -9,29 +9,32 @@ use OwnPass\Account\PdoAccountRegistrar;
 use OwnPass\Account\RegisterRequestValidator;
 use OwnPass\Http\ProblemException;
 use OwnPass\Tests\Unit\OwnPass\Account\RegisterRequestValidator\ValidateTest;
-use OwnPass\Database\ConnectionFactory;
 use OwnPass\Database\Migrations;
+use OwnPass\Database\Time;
+use OwnPass\Tests\Integration\ScratchDatabase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversMethod;
 use PHPUnit\Framework\TestCase;
 
-/** Integration test: needs the `db` service, and works in a scratch schema. */
+/** Integration test: needs the `db` service, and works in a scratch database. */
 #[CoversClass(PdoAccountRegistrar::class)]
 #[CoversMethod(PdoAccountRegistrar::class, 'register')]
 final class RegisterTest extends TestCase
 {
     private Connection $db;
 
+    private ScratchDatabase $scratch;
+
     protected function setUp(): void
     {
-        $this->db = ConnectionFactory::fromEnvironment();
-        $this->db->executeStatement('DROP SCHEMA IF EXISTS register_test CASCADE; CREATE SCHEMA register_test; SET search_path TO register_test, public');
+        $this->scratch = ScratchDatabase::open('register_test');
+        $this->db = $this->scratch->db;
         Migrations::migrate($this->db);
     }
 
     protected function tearDown(): void
     {
-        $this->db->executeStatement('SET search_path TO public; DROP SCHEMA IF EXISTS register_test CASCADE');
+        $this->scratch->drop();
     }
 
     public function testTheFirstAccountBecomesAnAdministratorAndStoresOnlyHashes(): void
@@ -72,9 +75,9 @@ final class RegisterTest extends TestCase
         $registrar->register($this->data([]));
         $token = str_repeat('t', 40);
         $this->db->executeStatement(
-            "INSERT INTO invitations (id, email, name, role, token_hash, expires_at)"
-            . " VALUES ('0193a7c0-0000-7000-8000-0000000000a1', 'bob@example.com', 'Bob', 'user', ?, now() + interval '1 day')",
-            [hash('sha256', $token)],
+            "INSERT INTO invitations (id, email, email_key, name, name_key, role, token_hash, expires_at)"
+            . " VALUES ('0193a7c0-0000-7000-8000-0000000000a1', 'bob@example.com', 'bob@example.com', 'Bob', 'bob', 'user', ?, ?)",
+            [hash('sha256', $token), Time::at(86400)],
         );
         $invited = $this->data(['accountId' => '0193a7c0-0000-7000-8000-000000000002', 'email' => 'ignored@example.com', 'name' => 'Ignored', 'invitationToken' => $token]);
 
@@ -94,9 +97,9 @@ final class RegisterTest extends TestCase
         $registrar->register($this->data([]));
         $token = str_repeat('u', 40);
         $this->db->executeStatement(
-            "INSERT INTO invitations (id, email, name, role, token_hash, expires_at)"
-            . " VALUES ('0193a7c0-0000-7000-8000-0000000000a2', 'carol@example.com', 'Carol', 'user', ?, now() + interval '1 day')",
-            [hash('sha256', $token)],
+            "INSERT INTO invitations (id, email, email_key, name, name_key, role, token_hash, expires_at)"
+            . " VALUES ('0193a7c0-0000-7000-8000-0000000000a2', 'carol@example.com', 'carol@example.com', 'Carol', 'carol', 'user', ?, ?)",
+            [hash('sha256', $token), Time::at(86400)],
         );
 
         // Act

@@ -132,7 +132,7 @@ final class InvitationsTest extends AdminTestCase
     {
         // Arrange
         $summary = $this->admin->invite($this->access->accountId, 'Carol', 'carol@example.com', 'user');
-        $this->db->executeStatement('UPDATE invitations SET accepted_at = now()');
+        $this->db->executeStatement('UPDATE invitations SET accepted_at = CURRENT_TIMESTAMP');
 
         // Act
         $problem = $this->problemOf(fn () => $this->admin->resendInvitation($summary['id']));

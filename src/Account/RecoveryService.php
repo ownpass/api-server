@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace OwnPass\Account;
 
+use Doctrine\DBAL\Connection;
 use OwnPass\Auth\Mailer;
 use OwnPass\Auth\MfaService;
 use OwnPass\Auth\RateLimiter;
+use OwnPass\Database\Locks;
+use OwnPass\Database\Text;
 use OwnPass\Http\ProblemException;
-use Doctrine\DBAL\Connection;
 
 /** Getting back into an account with the recovery key (crypto-spec 5.6). */
 class RecoveryService
@@ -64,15 +66,16 @@ class RecoveryService
 
         $this->db->beginTransaction();
         try {
-            $locked = $this->db->fetchAssociative('SELECT * FROM accounts WHERE id = ? FOR UPDATE', [$account['id']]);
+            Locks::account($this->db, (string) $account['id']);
+            $locked = $this->db->fetchAssociative('SELECT * FROM accounts WHERE id = ?', [$account['id']]);
             if (!is_array($locked) || $locked['recovery_auth_verifier'] !== $account['recovery_auth_verifier']) {
                 throw self::invalid();
             }
-            if ($locked['mfa_enabled'] === true && ($mfaCode === null || !$this->mfa->accepts($locked, trim($mfaCode)))) {
+            if ((bool) $locked['mfa_enabled'] && ($mfaCode === null || !$this->mfa->accepts($locked, trim($mfaCode)))) {
                 throw self::invalid();
             }
 
-            $this->db->executeStatement('UPDATE accounts SET kdf = ?::jsonb, auth_verifier = ?, protected_vault_key = ? WHERE id = ?', [json_encode($kdf, JSON_THROW_ON_ERROR), $verifier, $protectedVaultKey, $account['id']]);
+            $this->db->executeStatement('UPDATE accounts SET kdf = ?, auth_verifier = ?, protected_vault_key = ? WHERE id = ?', [json_encode($kdf, JSON_THROW_ON_ERROR), $verifier, $protectedVaultKey, $account['id']]);
             $this->db->executeStatement('DELETE FROM tokens WHERE account_id = ?', [$account['id']]);
             $this->db->commit();
         } catch (\Throwable $e) {
@@ -99,7 +102,7 @@ class RecoveryService
     /** @return array<string, mixed>|null */
     private function find(string $email): ?array
     {
-        $account = $this->db->fetchAssociative("SELECT * FROM accounts WHERE email = ? AND status = 'active'", [$email]);
+        $account = $this->db->fetchAssociative("SELECT * FROM accounts WHERE email_key = ? AND status = 'active'", [Text::key($email)]);
 
         return is_array($account) ? $account : null;
     }
