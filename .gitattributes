@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+# Left out of archives made with "git archive".
+/tests export-ignore
+/.github export-ignore
+/.editorconfig export-ignore
+/.gitattributes export-ignore
+/phpstan.neon export-ignore
+/phpunit.xml export-ignore

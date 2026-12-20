@@ -1,5 +1,5 @@
 {
-    "name": "ownpass/server",
+    "name": "ownpass/api-server",
     "description": "OwnPass API server (zero-knowledge password vault).",
     "type": "project",
     "license": "proprietary",
