@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace OwnPass\Record;
 
 use OwnPass\Auth\LoginService;
-use PDO;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 
 /** The SQL behind records and shares, and how a row looks to the account that asks (crypto-spec 7.1, 7.8). */
 class RecordStore
 {
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly Connection $db)
     {
     }
 
@@ -20,7 +22,7 @@ class RecordStore
      */
     public function lockSequence(): void
     {
-        $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
+        $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
     }
 
     /**
@@ -30,10 +32,8 @@ class RecordStore
      */
     public function find(string $viewerId, string $recordId, bool $lock = false): ?array
     {
-        $statement = $this->pdo->prepare(self::SELECT . ' WHERE r.id = :id AND (r.owner_id = :me OR s.recipient_id IS NOT NULL)'
-            . ($lock ? ' FOR UPDATE OF r' : ''));
-        $statement->execute(['me' => $viewerId, 'id' => $recordId]);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        $row = $this->db->fetchAssociative(self::SELECT . ' WHERE r.id = :id AND (r.owner_id = :me OR s.recipient_id IS NOT NULL)'
+            . ($lock ? ' FOR UPDATE OF r' : ''), ['me' => $viewerId, 'id' => $recordId]);
 
         return is_array($row) ? $row : null;
     }
@@ -49,21 +49,16 @@ class RecordStore
             . ' AND GREATEST(r.change_seq, COALESCE(s.change_seq, 0)) > :since'
             . ($tombstones ? '' : " AND r.deleted_at IS NULL AND (r.owner_id = :me OR (s.removed_at IS NULL AND o.status = 'active'))")
             . ' ORDER BY seq LIMIT :limit';
-        $statement = $this->pdo->prepare($sql);
-        $statement->bindValue('me', $viewerId);
-        $statement->bindValue('since', $since, PDO::PARAM_INT);
-        $statement->bindValue('limit', $limit, PDO::PARAM_INT);
-        $statement->execute();
-
-        return array_values($statement->fetchAll(PDO::FETCH_ASSOC));
+        return $this->db->fetchAllAssociative(
+            $sql,
+            ['me' => $viewerId, 'since' => $since, 'limit' => $limit],
+            ['since' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER],
+        );
     }
 
     public function tombstoneFloor(): int
     {
-        $statement = $this->pdo->query('SELECT tombstone_floor FROM sync_state');
-        \assert($statement !== false);
-
-        return (int) $statement->fetchColumn();
+        return (int) $this->db->fetchOne('SELECT tombstone_floor FROM sync_state');
     }
 
     /**
@@ -77,13 +72,14 @@ class RecordStore
         if ($recordIds === []) {
             return [];
         }
-        $statement = $this->pdo->prepare(
+        $rows = $this->db->fetchAllAssociative(
             'SELECT record_id, recipient_id, access, created_at FROM record_shares'
-            . ' WHERE record_id = ANY(?::uuid[]) AND removed_at IS NULL ORDER BY created_at, recipient_id',
+            . ' WHERE record_id IN (?) AND removed_at IS NULL ORDER BY created_at, recipient_id',
+            [$recordIds],
+            [ArrayParameterType::STRING],
         );
-        $statement->execute(['{' . implode(',', $recordIds) . '}']);
         $out = [];
-        while (is_array($row = $statement->fetch(PDO::FETCH_ASSOC))) {
+        foreach ($rows as $row) {
             $out[(string) $row['record_id']][] = self::shareJson($row);
         }
 
@@ -93,7 +89,7 @@ class RecordStore
     /** Lets the owner's other devices see that the shares of a record changed. The revision stays as it is. */
     public function touch(string $recordId): void
     {
-        $this->pdo->prepare("UPDATE records SET change_seq = nextval('change_seq') WHERE id = ?")->execute([$recordId]);
+        $this->db->executeStatement("UPDATE records SET change_seq = nextval('change_seq') WHERE id = ?", [$recordId]);
     }
 
     /**
@@ -101,10 +97,11 @@ class RecordStore
      */
     public function endShares(string $recordId): void
     {
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "UPDATE record_shares SET key = NULL, removed_at = now(), change_seq = nextval('change_seq')"
             . ' WHERE record_id = ? AND removed_at IS NULL',
-        )->execute([$recordId]);
+            [$recordId],
+        );
     }
 
     /**
@@ -160,12 +157,13 @@ class RecordStore
      * Lets the recipients' devices look again at every live share of an owner, after the owner was deactivated or
      * activated. Take lockSequence() first.
      */
-    public static function touchSharesOf(PDO $pdo, string $ownerId): void
+    public static function touchSharesOf(Connection $db, string $ownerId): void
     {
-        $pdo->prepare(
+        $db->executeStatement(
             "UPDATE record_shares SET change_seq = nextval('change_seq') WHERE removed_at IS NULL"
             . ' AND record_id IN (SELECT id FROM records WHERE owner_id = ?)',
-        )->execute([$ownerId]);
+            [$ownerId],
+        );
     }
 
     /**

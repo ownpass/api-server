@@ -66,6 +66,7 @@ use OwnPass\Record\ShareService;
 use OwnPass\Record\UpdateRecordHandler;
 use OwnPass\Record\UpdateShareHandler;
 use OwnPass\Auth\VerifyMfaHandler;
+use OwnPass\Database\ConnectionFactory;
 use OwnPass\Auth\RefreshHandler;
 use OwnPass\Auth\RegisterDeviceHandler;
 use OwnPass\Auth\ResendCodeHandler;
@@ -88,12 +89,7 @@ set_exception_handler(static function (Throwable $e): void {
     echo '{"type":"about:blank","title":"Internal server error","status":500,"code":"internal_error"}';
 });
 
-$pdo = new PDO(
-    (string) getenv('DATABASE_URL'),
-    (string) getenv('DATABASE_USER'),
-    (string) getenv('DATABASE_PASSWORD'),
-    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-);
+$db = ConnectionFactory::fromEnvironment();
 
 $secret = (string) getenv('SERVER_SECRET');
 if (strlen($secret) < 32) {
@@ -106,26 +102,26 @@ $mailDsn = (string) getenv('MAIL_DSN');
 $mailer = $mailDsn === ''
     ? new LogMailer()
     : new SmtpMailer(new SymfonyMailer(Transport::fromDsn($mailDsn)), (string) (getenv('MAIL_FROM') ?: 'OwnPass <no-reply@localhost>'));
-$limiter = new RateLimiter($pdo);
-$login = new LoginService($pdo, $limiter);
-$sessions = new SessionService($pdo, $login);
-$authenticator = new TokenAuthenticator($pdo);
-$devices = new DeviceService($pdo, $mailer, $login, $limiter);
-$mfa = new MfaService($pdo, $login, $limiter, box: new SecretBox($secret));
-$recovery = new RecoveryService($pdo, $limiter, $mfa, $mailer);
-$store = new RecordStore($pdo);
-$records = new RecordService($pdo, $store);
-$shares = new ShareService($pdo, $store);
-$admin = new AdminGuard($authenticator, $pdo);
-$administration = new AdminService($pdo, $mailer, (string) (getenv('PUBLIC_URL') ?: 'http://localhost:8080'));
-$itemTypes = new ItemTypeService($pdo);
-$accounts = new AccountService($pdo, $login, $limiter);
+$limiter = new RateLimiter($db);
+$login = new LoginService($db, $limiter);
+$sessions = new SessionService($db, $login);
+$authenticator = new TokenAuthenticator($db);
+$devices = new DeviceService($db, $mailer, $login, $limiter);
+$mfa = new MfaService($db, $login, $limiter, box: new SecretBox($secret));
+$recovery = new RecoveryService($db, $limiter, $mfa, $mailer);
+$store = new RecordStore($db);
+$records = new RecordService($db, $store);
+$shares = new ShareService($db, $store);
+$admin = new AdminGuard($authenticator, $db);
+$administration = new AdminService($db, $mailer, (string) (getenv('PUBLIC_URL') ?: 'http://localhost:8080'));
+$itemTypes = new ItemTypeService($db);
+$accounts = new AccountService($db, $login, $limiter);
 
 $router = new Router();
 $router->add('GET', '/v1/health', new HealthHandler());
-$router->add('GET', '/v1/server', new ServerInfoHandler($pdo));
-$router->add('POST', '/v1/auth/register', new RegisterHandler(new RegisterRequestValidator(), new PdoAccountRegistrar($pdo), $limiter));
-$router->add('GET', '/v1/auth/prelogin', new PreloginHandler($pdo, $limiter, $secret));
+$router->add('GET', '/v1/server', new ServerInfoHandler($db));
+$router->add('POST', '/v1/auth/register', new RegisterHandler(new RegisterRequestValidator(), new PdoAccountRegistrar($db), $limiter));
+$router->add('GET', '/v1/auth/prelogin', new PreloginHandler($db, $limiter, $secret));
 $router->add('POST', '/v1/auth/login', new LoginHandler($login));
 $router->add('POST', '/v1/auth/mfa', new VerifyMfaHandler($authenticator, $mfa));
 $router->add('POST', '/v1/auth/refresh', new RefreshHandler($sessions, $limiter));
@@ -147,7 +143,7 @@ $router->add('DELETE', '/v1/devices/{deviceId}', new ForgetDeviceHandler($authen
 $router->add('POST', '/v1/devices', new RegisterDeviceHandler($authenticator, $devices));
 $router->add('POST', '/v1/devices/{deviceId}/activate', new ActivateDeviceHandler($authenticator, $devices));
 $router->add('POST', '/v1/devices/{deviceId}/code', new ResendCodeHandler($authenticator, $devices));
-$router->add('GET', '/v1/directory', new SearchDirectoryHandler($authenticator, new DirectoryService($pdo)));
+$router->add('GET', '/v1/directory', new SearchDirectoryHandler($authenticator, new DirectoryService($db)));
 $router->add('GET', '/v1/records', new ListRecordsHandler($authenticator, $records));
 $router->add('POST', '/v1/records', new CreateRecordHandler($authenticator, $records));
 $router->add('GET', '/v1/records/{recordId}', new GetRecordHandler($authenticator, $records));

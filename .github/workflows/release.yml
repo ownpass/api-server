@@ -29,7 +29,7 @@ jobs:
       - run: docker build --target dev -t test .
       - run: >
           docker run --rm --network host -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
-          -e DATABASE_URL="pgsql:host=localhost;dbname=ownpass" -e DATABASE_USER=ownpass -e DATABASE_PASSWORD=ownpass
+          -e DATABASE_URL="postgresql://localhost/ownpass" -e DATABASE_USER=ownpass -e DATABASE_PASSWORD=ownpass
           test sh -c "composer install --no-interaction && vendor/bin/phpunit && vendor/bin/phpstan analyse --no-progress"
 
   publish:

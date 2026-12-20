@@ -26,9 +26,9 @@ final class ActivateTest extends DatabaseTestCase
     {
         parent::setUp();
         $this->createAccount();
-        $limiter = new RateLimiter($this->pdo);
-        $login = new LoginService($this->pdo, $limiter);
-        $this->devices = new DeviceService($this->pdo, $this->recordingMailer(), $login, $limiter);
+        $limiter = new RateLimiter($this->db);
+        $login = new LoginService($this->db, $limiter);
+        $this->devices = new DeviceService($this->db, $this->recordingMailer(), $login, $limiter);
         $pending = $login->login('alice@example.com', self::AUTH_KEY, 'control-panel', null, '10.0.0.1');
         $this->pendingToken = $pending['pendingToken'];
         $registered = $this->devices->register($this->authenticate($this->pendingToken, 'pending'), 'Laptop', null, '10.0.0.1', 'test');

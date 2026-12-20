@@ -11,7 +11,9 @@ use OwnPass\Auth\Tokens;
 use OwnPass\Directory\DirectoryService;
 use OwnPass\Http\ProblemException;
 use OwnPass\Record\RecordStore;
-use PDO;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 /** Accounts, invitations and clients, for administrators. The data of an account stays unreadable to them. */
 class AdminService
@@ -19,7 +21,7 @@ class AdminService
     private const INVITATION_DAYS = 7;
 
     public function __construct(
-        private readonly PDO $pdo,
+        private readonly Connection $db,
         private readonly Mailer $mailer,
         private readonly string $publicUrl = 'http://localhost:8080',
     ) {
@@ -33,18 +35,16 @@ class AdminService
     public function listAccounts(int $limit, ?string $cursor): array
     {
         $offset = $cursor === null ? 0 : DirectoryService::offset($cursor);
-        $statement = $this->pdo->prepare(
+        $rows = $this->db->fetchAllAssociative(
             "SELECT * FROM (SELECT id, name, email, role, status, NULL::timestamptz AS invited_at, last_login_at FROM accounts"
             . " UNION ALL SELECT id, name, email, role, 'invited', created_at, NULL FROM invitations WHERE accepted_at IS NULL) AS everyone"
             . ' ORDER BY lower(name), email, id LIMIT :limit OFFSET :offset',
+            ['limit' => $limit + 1, 'offset' => $offset],
+            ['limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER],
         );
-        $statement->bindValue('limit', $limit + 1, PDO::PARAM_INT);
-        $statement->bindValue('offset', $offset, PDO::PARAM_INT);
-        $statement->execute();
-        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
 
         return [
-            'items' => array_values(array_map(self::summary(...), array_slice($rows, 0, $limit))),
+            'items' => array_map(self::summary(...), array_slice($rows, 0, $limit)),
             'nextCursor' => count($rows) > $limit ? DirectoryService::cursor($offset + $limit) : null,
         ];
     }
@@ -57,7 +57,7 @@ class AdminService
             if ($role === 'user' && $account['role'] === 'admin' && $account['status'] === 'active') {
                 $this->assertAnotherAdmin($accountId, 'The last administrator cannot be demoted');
             }
-            $this->pdo->prepare('UPDATE accounts SET role = ? WHERE id = ?')->execute([$role, $accountId]);
+            $this->db->executeStatement('UPDATE accounts SET role = ? WHERE id = ?', [$role, $accountId]);
 
             return self::summary([...$account, 'role' => $role, 'invited_at' => null]);
         });
@@ -72,10 +72,10 @@ class AdminService
                 $this->assertAnotherAdmin($accountId, 'The last administrator cannot be deactivated');
             }
             // Recipients lose sight of the owner's shared items: their next sync shows tombstones.
-            $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
-            $this->pdo->prepare("UPDATE accounts SET status = 'inactive' WHERE id = ?")->execute([$accountId]);
-            $this->pdo->prepare('DELETE FROM tokens WHERE account_id = ?')->execute([$accountId]);
-            RecordStore::touchSharesOf($this->pdo, $accountId);
+            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
+            $this->db->executeStatement("UPDATE accounts SET status = 'inactive' WHERE id = ?", [$accountId]);
+            $this->db->executeStatement('DELETE FROM tokens WHERE account_id = ?', [$accountId]);
+            RecordStore::touchSharesOf($this->db, $accountId);
 
             return null;
         });
@@ -85,9 +85,9 @@ class AdminService
     {
         $this->inTransaction(function () use ($accountId): null {
             $this->lockedAccount($accountId);
-            $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
-            $this->pdo->prepare("UPDATE accounts SET status = 'active' WHERE id = ?")->execute([$accountId]);
-            RecordStore::touchSharesOf($this->pdo, $accountId);
+            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
+            $this->db->executeStatement("UPDATE accounts SET status = 'active' WHERE id = ?", [$accountId]);
+            RecordStore::touchSharesOf($this->db, $accountId);
 
             return null;
         });
@@ -99,30 +99,22 @@ class AdminService
         $id = Tokens::uuid();
         $token = Tokens::generate();
 
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
-            $taken = $this->pdo->prepare('SELECT 1 FROM accounts WHERE email = ?');
-            $taken->execute([$email]);
-            if ($taken->fetchColumn() !== false) {
+            if ($this->db->fetchOne('SELECT 1 FROM accounts WHERE email = ?', [$email]) !== false) {
                 throw new ProblemException(409, 'already_exists', 'There is already an account with this email address');
             }
-            $insert = $this->pdo->prepare(
-                'INSERT INTO invitations (id, email, name, role, token_hash, invited_by, expires_at)'
-                . " VALUES (?, ?, ?, ?, ?, ?, now() + (? || ' days')::interval) RETURNING created_at",
-            );
+            $insert = 'INSERT INTO invitations (id, email, name, role, token_hash, invited_by, expires_at)'
+                . " VALUES (?, ?, ?, ?, ?, ?, now() + (? || ' days')::interval) RETURNING created_at";
             try {
-                $insert->execute([$id, $email, $name, $role, Tokens::hash($token), $invitedBy, self::INVITATION_DAYS]);
-            } catch (\PDOException $e) {
-                if ($e->getCode() === '23505') {
-                    throw new ProblemException(409, 'already_exists', 'This email address already has an open invitation');
-                }
-                throw $e;
+                $createdAt = (string) $this->db->fetchOne($insert, [$id, $email, $name, $role, Tokens::hash($token), $invitedBy, self::INVITATION_DAYS]);
+            } catch (UniqueConstraintViolationException) {
+                throw new ProblemException(409, 'already_exists', 'This email address already has an open invitation');
             }
-            $createdAt = (string) $insert->fetchColumn();
-            $this->pdo->commit();
+            $this->db->commit();
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
             }
             throw $e;
         }
@@ -134,9 +126,8 @@ class AdminService
 
     public function cancelInvitation(string $invitationId): void
     {
-        $statement = $this->pdo->prepare('DELETE FROM invitations WHERE id = ? AND accepted_at IS NULL');
-        $statement->execute([$invitationId]);
-        if ($statement->rowCount() !== 1) {
+        $statement = $this->db->executeStatement('DELETE FROM invitations WHERE id = ? AND accepted_at IS NULL', [$invitationId]);
+        if ($statement !== 1) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
     }
@@ -145,12 +136,11 @@ class AdminService
     public function resendInvitation(string $invitationId): void
     {
         $token = Tokens::generate();
-        $statement = $this->pdo->prepare(
+        $row = $this->db->fetchAssociative(
             "UPDATE invitations SET token_hash = ?, expires_at = now() + (? || ' days')::interval"
             . ' WHERE id = ? AND accepted_at IS NULL RETURNING email, name',
+            [Tokens::hash($token), self::INVITATION_DAYS, $invitationId],
         );
-        $statement->execute([Tokens::hash($token), self::INVITATION_DAYS, $invitationId]);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
         if (!is_array($row)) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
@@ -161,10 +151,7 @@ class AdminService
     /** @return list<array{id: string, name: string, enabled: bool}> */
     public function clients(): array
     {
-        $statement = $this->pdo->query('SELECT id, name, enabled FROM clients ORDER BY name');
-        \assert($statement !== false);
-
-        return array_values(array_map(self::client(...), $statement->fetchAll(PDO::FETCH_ASSOC)));
+        return array_map(self::client(...), $this->db->fetchAllAssociative('SELECT id, name, enabled FROM clients ORDER BY name'));
     }
 
     /**
@@ -175,16 +162,16 @@ class AdminService
     public function setClientEnabled(string $clientId, bool $enabled): array
     {
         return $this->inTransaction(function () use ($clientId, $enabled): array {
-            $statement = $this->pdo->prepare('UPDATE clients SET enabled = ? WHERE id = ? RETURNING id, name, enabled');
-            $statement->bindValue(1, $enabled, PDO::PARAM_BOOL);
-            $statement->bindValue(2, $clientId);
-            $statement->execute();
-            $row = $statement->fetch(PDO::FETCH_ASSOC);
+            $row = $this->db->fetchAssociative(
+                'UPDATE clients SET enabled = ? WHERE id = ? RETURNING id, name, enabled',
+                [$enabled, $clientId],
+                [ParameterType::BOOLEAN, ParameterType::STRING],
+            );
             if (!is_array($row)) {
                 throw new ProblemException(404, 'not_found', 'Not found');
             }
             if (!$enabled) {
-                $this->pdo->prepare('DELETE FROM tokens WHERE client_id = ?')->execute([$clientId]);
+                $this->db->executeStatement('DELETE FROM tokens WHERE client_id = ?', [$clientId]);
             }
 
             return self::client($row);
@@ -208,10 +195,8 @@ class AdminService
     private function lockedAccount(string $accountId): array
     {
         // Serializes role and status changes, so two administrators cannot remove each other at the same time.
-        $this->pdo->exec('SELECT pg_advisory_xact_lock(7003)');
-        $statement = $this->pdo->prepare('SELECT id, name, email, role, status, last_login_at FROM accounts WHERE id = ? FOR UPDATE');
-        $statement->execute([$accountId]);
-        $account = $statement->fetch(PDO::FETCH_ASSOC);
+        $this->db->executeQuery('SELECT pg_advisory_xact_lock(7003)');
+        $account = $this->db->fetchAssociative('SELECT id, name, email, role, status, last_login_at FROM accounts WHERE id = ? FOR UPDATE', [$accountId]);
         if (!is_array($account)) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
@@ -221,9 +206,7 @@ class AdminService
 
     private function assertAnotherAdmin(string $accountId, string $message): void
     {
-        $others = $this->pdo->prepare("SELECT count(*) FROM accounts WHERE role = 'admin' AND status = 'active' AND id <> ?");
-        $others->execute([$accountId]);
-        if ((int) $others->fetchColumn() === 0) {
+        if ((int) $this->db->fetchOne("SELECT count(*) FROM accounts WHERE role = 'admin' AND status = 'active' AND id <> ?", [$accountId]) === 0) {
             throw new ProblemException(409, 'conflict', $message);
         }
     }
@@ -261,15 +244,15 @@ class AdminService
      */
     private function inTransaction(callable $work): mixed
     {
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
             $result = $work();
-            $this->pdo->commit();
+            $this->db->commit();
 
             return $result;
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
             }
             throw $e;
         }

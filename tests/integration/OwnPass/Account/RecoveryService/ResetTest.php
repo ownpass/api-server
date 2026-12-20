@@ -22,7 +22,7 @@ final class ResetTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->recovery = new RecoveryService($this->pdo, new RateLimiter($this->pdo), $this->mfa, $this->recordingMailer());
+        $this->recovery = new RecoveryService($this->db, new RateLimiter($this->db), $this->mfa, $this->recordingMailer());
     }
 
     private function reset(?string $mfaCode = null, string $proof = self::AUTH_KEY): void

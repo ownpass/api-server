@@ -6,12 +6,13 @@ namespace OwnPass\Directory;
 
 use OwnPass\Auth\AuthContext;
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 
 /** Finding accounts to share with. Only active accounts, never the caller, and only what sharing needs. */
 class DirectoryService
 {
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly Connection $db)
     {
     }
 
@@ -28,17 +29,12 @@ class DirectoryService
             $params['q'] = '%' . addcslashes($query, '\\%_') . '%';
         }
 
-        $statement = $this->pdo->prepare(
+        $rows = $this->db->fetchAllAssociative(
             'SELECT id, name, email, public_key FROM accounts WHERE ' . implode(' AND ', $where)
             . ' ORDER BY lower(name), email, id LIMIT :limit OFFSET :offset',
+            $params + ['limit' => $limit + 1, 'offset' => $offset],
+            ['limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER],
         );
-        foreach ($params as $name => $value) {
-            $statement->bindValue($name, $value);
-        }
-        $statement->bindValue('limit', $limit + 1, PDO::PARAM_INT);
-        $statement->bindValue('offset', $offset, PDO::PARAM_INT);
-        $statement->execute();
-        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
 
         $items = [];
         foreach (array_slice($rows, 0, $limit) as $row) {

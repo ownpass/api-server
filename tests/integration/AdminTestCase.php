@@ -15,9 +15,9 @@ abstract class AdminTestCase extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->admin = new AdminService($this->pdo, $this->recordingMailer(), 'https://vault.example.com');
+        $this->admin = new AdminService($this->db, $this->recordingMailer(), 'https://vault.example.com');
         $this->bobId = $this->foreignAccount();
-        $this->pdo->exec("UPDATE accounts SET role = 'admin' WHERE email = 'alice@example.com'");
+        $this->db->executeStatement("UPDATE accounts SET role = 'admin' WHERE email = 'alice@example.com'");
         $this->mails = [];
     }
 }

@@ -19,7 +19,7 @@ final class StartTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->recovery = new RecoveryService($this->pdo, new RateLimiter($this->pdo), $this->mfa, $this->recordingMailer());
+        $this->recovery = new RecoveryService($this->db, new RateLimiter($this->db), $this->mfa, $this->recordingMailer());
     }
 
     public function testARightProofReturnsTheWrappedVaultKey(): void
@@ -54,7 +54,7 @@ final class StartTest extends SessionTestCase
     public function testAnInactiveAccountAnswersLikeAnUnknownOne(): void
     {
         // Arrange
-        $this->pdo->exec("UPDATE accounts SET status = 'inactive'");
+        $this->db->executeStatement("UPDATE accounts SET status = 'inactive'");
 
         // Act
         $problem = $this->problemOf(fn () => $this->recovery->start('alice@example.com', self::AUTH_KEY, '10.0.0.1'));

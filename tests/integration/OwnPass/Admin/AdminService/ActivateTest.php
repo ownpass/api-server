@@ -17,8 +17,8 @@ final class ActivateTest extends RecordTestCase
     public function testTheRecipientGetsTheRecordBack(): void
     {
         // Arrange
-        $admin = new AdminService($this->pdo, $this->recordingMailer(), 'https://vault.example.com');
-        $this->pdo->exec("UPDATE accounts SET role = CASE WHEN email = 'alice@example.com' THEN 'user' ELSE 'admin' END");
+        $admin = new AdminService($this->db, $this->recordingMailer(), 'https://vault.example.com');
+        $this->db->executeStatement("UPDATE accounts SET role = CASE WHEN email = 'alice@example.com' THEN 'user' ELSE 'admin' END");
         $this->create();
         $this->shareWithBob();
         $admin->deactivate($this->access->accountId);

@@ -10,13 +10,14 @@ use OwnPass\Auth\PreloginHandler;
 use OwnPass\Auth\RateLimiter;
 use OwnPass\Auth\Tokens;
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 /** The signed in account: profile, keys, password, recovery key and vault key rotation. */
 class AccountService
 {
     public function __construct(
-        private readonly PDO $pdo,
+        private readonly Connection $db,
         private readonly LoginService $login,
         private readonly RateLimiter $limiter,
     ) {
@@ -27,11 +28,10 @@ class AccountService
     {
         $this->limiter->hit('invitation:ip:' . $remoteAddress, 30, 900);
 
-        $statement = $this->pdo->prepare(
+        $row = $this->db->fetchAssociative(
             'SELECT name, email, role FROM invitations WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > now()',
+            [Tokens::hash($token)],
         );
-        $statement->execute([Tokens::hash($token)]);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
         if (!is_array($row)) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
@@ -49,13 +49,9 @@ class AccountService
     public function update(AuthContext $auth, ?string $name, ?string $email): array
     {
         try {
-            $this->pdo->prepare('UPDATE accounts SET name = COALESCE(?, name), email = COALESCE(?, email) WHERE id = ?')
-                ->execute([$name, $email, $auth->accountId]);
-        } catch (\PDOException $e) {
-            if ($e->getCode() === '23505') {
-                throw new ProblemException(409, 'already_exists', 'That email address is already in use');
-            }
-            throw $e;
+            $this->db->executeStatement('UPDATE accounts SET name = COALESCE(?, name), email = COALESCE(?, email) WHERE id = ?', [$name, $email, $auth->accountId]);
+        } catch (UniqueConstraintViolationException) {
+            throw new ProblemException(409, 'already_exists', 'That email address is already in use');
         }
 
         return $this->get($auth);
@@ -85,11 +81,10 @@ class AccountService
         $this->prove($auth, $currentAuthKey);
         $verifier = password_hash($authKey, PASSWORD_ARGON2ID);
 
-        $this->pdo->beginTransaction();
-        $this->pdo->prepare('UPDATE accounts SET kdf = ?, auth_verifier = ?, protected_vault_key = ? WHERE id = ?')
-            ->execute([json_encode($kdf, JSON_THROW_ON_ERROR), $verifier, $protectedVaultKey, $auth->accountId]);
+        $this->db->beginTransaction();
+        $this->db->executeStatement('UPDATE accounts SET kdf = ?, auth_verifier = ?, protected_vault_key = ? WHERE id = ?', [json_encode($kdf, JSON_THROW_ON_ERROR), $verifier, $protectedVaultKey, $auth->accountId]);
         $this->revokeOtherSessions($auth);
-        $this->pdo->commit();
+        $this->db->commit();
     }
 
     /** Crypto-spec 5.6. The old recovery key stops working at once. */
@@ -97,8 +92,7 @@ class AccountService
     {
         $this->prove($auth, $currentAuthKey);
 
-        $this->pdo->prepare('UPDATE accounts SET recovery_auth_verifier = ?, recovery_protected_vault_key = ? WHERE id = ?')
-            ->execute([password_hash($recoveryAuthKey, PASSWORD_ARGON2ID), $recoveryProtectedVaultKey, $auth->accountId]);
+        $this->db->executeStatement('UPDATE accounts SET recovery_auth_verifier = ?, recovery_protected_vault_key = ? WHERE id = ?', [password_hash($recoveryAuthKey, PASSWORD_ARGON2ID), $recoveryProtectedVaultKey, $auth->accountId]);
     }
 
     /**
@@ -109,16 +103,14 @@ class AccountService
     {
         $this->prove($auth, $request->currentAuthKey);
 
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
             // As for every write of records: change_seq has to follow the commit order.
-            $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
-            $this->pdo->prepare('SELECT id FROM accounts WHERE id = ? FOR UPDATE')->execute([$auth->accountId]);
+            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
+            $this->db->executeStatement('SELECT id FROM accounts WHERE id = ? FOR UPDATE', [$auth->accountId]);
 
-            $live = $this->pdo->prepare('SELECT id, revision FROM records WHERE owner_id = ? AND deleted_at IS NULL FOR UPDATE');
-            $live->execute([$auth->accountId]);
             $revisions = [];
-            while (is_array($row = $live->fetch(PDO::FETCH_ASSOC))) {
+            foreach ($this->db->fetchAllAssociative('SELECT id, revision FROM records WHERE owner_id = ? AND deleted_at IS NULL FOR UPDATE', [$auth->accountId]) as $row) {
                 $revisions[(string) $row['id']] = (int) $row['revision'];
             }
 
@@ -130,14 +122,15 @@ class AccountService
             foreach ($request->records as $record) {
                 $this->rotateRecord($record);
             }
-            $this->pdo->prepare(
+            $this->db->executeStatement(
                 'UPDATE accounts SET protected_vault_key = ?, recovery_protected_vault_key = ?, encrypted_private_key = ? WHERE id = ?',
-            )->execute([$request->protectedVaultKey, $request->recoveryProtectedVaultKey, $request->encryptedPrivateKey, $auth->accountId]);
+                [$request->protectedVaultKey, $request->recoveryProtectedVaultKey, $request->encryptedPrivateKey, $auth->accountId],
+            );
             $this->revokeOtherSessions($auth);
-            $this->pdo->commit();
+            $this->db->commit();
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
             }
             throw $e;
         }
@@ -172,9 +165,7 @@ class AccountService
         if ($record->data === null) {
             return false;
         }
-        $statement = $this->pdo->prepare('SELECT recipient_id FROM record_shares WHERE record_id = ? AND removed_at IS NULL');
-        $statement->execute([$record->id]);
-        $existing = array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
+        $existing = array_map('strval', $this->db->fetchFirstColumn('SELECT recipient_id FROM record_shares WHERE record_id = ? AND removed_at IS NULL', [$record->id]));
         $sent = array_column($record->shares ?? [], 'recipientId');
         sort($existing);
         sort($sent);
@@ -184,16 +175,17 @@ class AccountService
 
     private function rotateRecord(RotatedRecord $record): void
     {
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "UPDATE records SET key = ?, data = COALESCE(?, data), revision = revision + 1,"
             . " change_seq = nextval('change_seq'), updated_at = now() WHERE id = ?",
-        )->execute([$record->key, $record->data, $record->id]);
-
-        $share = $this->pdo->prepare(
-            "UPDATE record_shares SET key = ?, access = ?, change_seq = nextval('change_seq') WHERE record_id = ? AND recipient_id = ?",
+            [$record->key, $record->data, $record->id],
         );
+
         foreach ($record->shares ?? [] as $row) {
-            $share->execute([$row['key'], $row['access'], $record->id, $row['recipientId']]);
+            $this->db->executeStatement(
+                "UPDATE record_shares SET key = ?, access = ?, change_seq = nextval('change_seq') WHERE record_id = ? AND recipient_id = ?",
+                [$row['key'], $row['access'], $record->id, $row['recipientId']],
+            );
         }
     }
 
@@ -208,6 +200,6 @@ class AccountService
 
     private function revokeOtherSessions(AuthContext $auth): void
     {
-        $this->pdo->prepare('DELETE FROM tokens WHERE account_id = ? AND session_id <> ?')->execute([$auth->accountId, $auth->sessionId]);
+        $this->db->executeStatement('DELETE FROM tokens WHERE account_id = ? AND session_id <> ?', [$auth->accountId, $auth->sessionId]);
     }
 }

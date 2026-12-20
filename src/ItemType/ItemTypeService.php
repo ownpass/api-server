@@ -5,25 +5,23 @@ declare(strict_types=1);
 namespace OwnPass\ItemType;
 
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 /** The item type definitions every account of the server shares (crypto-spec 7.7). Writing needs an administrator. */
 class ItemTypeService
 {
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly Connection $db)
     {
     }
 
     /** @return list<array<string, mixed>> */
     public function list(): array
     {
-        $statement = $this->pdo->query('SELECT definition FROM item_types ORDER BY id');
-        \assert($statement !== false);
-
-        return array_values(array_map(
+        return array_map(
             static fn (mixed $json): array => json_decode((string) $json, true, flags: JSON_THROW_ON_ERROR),
-            $statement->fetchAll(PDO::FETCH_COLUMN),
-        ));
+            $this->db->fetchFirstColumn('SELECT definition FROM item_types ORDER BY id'),
+        );
     }
 
     /** @param list<array<string, mixed>> $types */
@@ -39,13 +37,9 @@ class ItemTypeService
     public function create(array $definition): array
     {
         try {
-            $this->pdo->prepare('INSERT INTO item_types (id, definition) VALUES (?, ?::jsonb)')
-                ->execute([$definition['id'], json_encode($definition, JSON_THROW_ON_ERROR)]);
-        } catch (\PDOException $e) {
-            if ($e->getCode() === '23505') {
-                throw new ProblemException(409, 'already_exists', 'An item type with this id already exists');
-            }
-            throw $e;
+            $this->db->executeStatement('INSERT INTO item_types (id, definition) VALUES (?, ?::jsonb)', [$definition['id'], json_encode($definition, JSON_THROW_ON_ERROR)]);
+        } catch (UniqueConstraintViolationException) {
+            throw new ProblemException(409, 'already_exists', 'An item type with this id already exists');
         }
 
         return $definition;
@@ -60,9 +54,8 @@ class ItemTypeService
         if ($definition['id'] !== $id) {
             throw new ProblemException(400, 'validation_failed', 'The request is not valid', [['field' => 'id', 'message' => 'Must match the id in the path']]);
         }
-        $statement = $this->pdo->prepare('UPDATE item_types SET definition = ?::jsonb WHERE id = ?');
-        $statement->execute([json_encode($definition, JSON_THROW_ON_ERROR), $id]);
-        if ($statement->rowCount() !== 1) {
+        $statement = $this->db->executeStatement('UPDATE item_types SET definition = ?::jsonb WHERE id = ?', [json_encode($definition, JSON_THROW_ON_ERROR), $id]);
+        if ($statement !== 1) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
 
@@ -71,9 +64,8 @@ class ItemTypeService
 
     public function delete(string $id): void
     {
-        $statement = $this->pdo->prepare('DELETE FROM item_types WHERE id = ?');
-        $statement->execute([$id]);
-        if ($statement->rowCount() !== 1) {
+        $deleted = $this->db->executeStatement('DELETE FROM item_types WHERE id = ?', [$id]);
+        if ($deleted !== 1) {
             throw new ProblemException(404, 'not_found', 'Not found');
         }
     }

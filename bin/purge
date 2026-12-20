@@ -3,17 +3,13 @@
 
 declare(strict_types=1);
 
+use OwnPass\Database\ConnectionFactory;
 use OwnPass\Maintenance;
 
 require __DIR__ . '/../vendor/autoload.php';
 
-$pdo = new PDO(
-    (string) getenv('DATABASE_URL'),
-    (string) getenv('DATABASE_USER'),
-    (string) getenv('DATABASE_PASSWORD'),
-    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-);
+$db = ConnectionFactory::fromEnvironment();
 
 $days = (int) (getenv('TOMBSTONE_RETENTION_DAYS') ?: 90);
-$removed = (new Maintenance($pdo, $days))->purge();
+$removed = (new Maintenance($db, $days))->purge();
 echo 'Purged: ' . implode(', ', array_map(static fn (string $k, int $n): string => "$k=$n", array_keys($removed), $removed)) . "\n";

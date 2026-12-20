@@ -6,7 +6,8 @@ namespace OwnPass\Record;
 
 use OwnPass\Auth\AuthContext;
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 
 /** Records and their sync feed (crypto-spec section 7). The server only ever sees ciphertext. */
 class RecordService
@@ -14,7 +15,7 @@ class RecordService
     public const MAX_KEY_LENGTH = 1024;
     public const MAX_DATA_LENGTH = 131072;
 
-    public function __construct(private readonly PDO $pdo, private readonly RecordStore $store)
+    public function __construct(private readonly Connection $db, private readonly RecordStore $store)
     {
     }
 
@@ -58,21 +59,17 @@ class RecordService
     /** @return array<string, mixed> a Record */
     public function create(AuthContext $auth, string $id, string $key, string $data): array
     {
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
             $this->store->lockSequence();
-            $this->pdo->prepare('INSERT INTO records (id, owner_id, key, data) VALUES (?, ?, ?, ?)')
-                ->execute([$id, $auth->accountId, $key, $data]);
+            $this->db->executeStatement('INSERT INTO records (id, owner_id, key, data) VALUES (?, ?, ?, ?)', [$id, $auth->accountId, $key, $data]);
             $record = $this->view($auth, $id);
-            $this->pdo->commit();
+            $this->db->commit();
 
             return $record;
-        } catch (\PDOException $e) {
+        } catch (UniqueConstraintViolationException) {
             $this->abort();
-            if ($e->getCode() === '23505') {
-                throw new ProblemException(409, 'already_exists', 'A record with this id already exists');
-            }
-            throw $e;
+            throw new ProblemException(409, 'already_exists', 'A record with this id already exists');
         } catch (\Throwable $e) {
             $this->abort();
             throw $e;
@@ -97,7 +94,7 @@ class RecordService
      */
     public function update(AuthContext $auth, string $id, int $revision, ?string $key, string $data): array
     {
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
             $this->store->lockSequence();
             $row = $this->store->find($auth->accountId, $id, lock: true);
@@ -115,12 +112,13 @@ class RecordService
                 throw new ProblemException(400, 'validation_failed', 'The request is not valid', [['field' => 'key', 'message' => 'The key of a shared record changes with rotate']]);
             }
 
-            $this->pdo->prepare(
+            $this->db->executeStatement(
                 "UPDATE records SET key = COALESCE(?, key), data = ?, revision = revision + 1,"
                 . " change_seq = nextval('change_seq'), updated_at = now() WHERE id = ?",
-            )->execute([$key, $data, $id]);
+                [$key, $data, $id],
+            );
             $record = $this->view($auth, $id);
-            $this->pdo->commit();
+            $this->db->commit();
 
             return $record;
         } catch (\Throwable $e) {
@@ -132,7 +130,7 @@ class RecordService
     /** Owner only. Leaves a tombstone, and the recipients' shares end with it. Deleting twice is not an error. */
     public function delete(AuthContext $auth, string $id, int $revision): void
     {
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
             $this->store->lockSequence();
             $row = $this->store->find($auth->accountId, $id, lock: true);
@@ -143,7 +141,7 @@ class RecordService
                 throw new ProblemException(403, 'forbidden', 'Not allowed');
             }
             if ($row['deleted_at'] !== null) {
-                $this->pdo->commit();
+                $this->db->commit();
 
                 return;
             }
@@ -152,11 +150,12 @@ class RecordService
             }
 
             $this->store->endShares($id);
-            $this->pdo->prepare(
+            $this->db->executeStatement(
                 "UPDATE records SET key = NULL, data = NULL, deleted_at = now(), revision = revision + 1,"
                 . " change_seq = nextval('change_seq'), updated_at = now() WHERE id = ?",
-            )->execute([$id]);
-            $this->pdo->commit();
+                [$id],
+            );
+            $this->db->commit();
         } catch (\Throwable $e) {
             $this->abort();
             throw $e;
@@ -194,8 +193,8 @@ class RecordService
 
     private function abort(): void
     {
-        if ($this->pdo->inTransaction()) {
-            $this->pdo->rollBack();
+        if ($this->db->isTransactionActive()) {
+            $this->db->rollBack();
         }
     }
 }

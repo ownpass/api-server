@@ -18,18 +18,19 @@ final class SearchTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->directory = new DirectoryService($this->pdo);
+        $this->directory = new DirectoryService($this->db);
         $this->foreignAccount();
     }
 
     private function addAccount(string $id, string $name, string $email, string $status = 'active'): void
     {
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "INSERT INTO accounts (id, name, email, role, status, kdf, auth_verifier, protected_vault_key, public_key,"
             . " encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key)"
             . " SELECT ?, ?, ?, 'user', ?, kdf, auth_verifier, protected_vault_key, public_key,"
             . " encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key FROM accounts WHERE email = 'alice@example.com'",
-        )->execute([$id, $name, $email, $status]);
+            [$id, $name, $email, $status],
+        );
     }
 
     public function testListsActiveAccountsWithTheirPublicKeyButNeverTheCaller(): void

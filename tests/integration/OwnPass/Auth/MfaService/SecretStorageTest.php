@@ -23,7 +23,7 @@ final class SecretStorageTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->sealed = new MfaService($this->pdo, $this->login, new RateLimiter($this->pdo), box: new SecretBox('a-server-secret-of-at-least-32-characters'));
+        $this->sealed = new MfaService($this->db, $this->login, new RateLimiter($this->db), box: new SecretBox('a-server-secret-of-at-least-32-characters'));
     }
 
     public function testTheStoredSecretsAreEncryptedAndTheSetupStillConfirms(): void

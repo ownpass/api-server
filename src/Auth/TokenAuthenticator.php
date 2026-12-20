@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace OwnPass\Auth;
 
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
 use Psr\Http\Message\ServerRequestInterface;
 
 final class TokenAuthenticator
 {
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly Connection $db)
     {
     }
 
@@ -21,13 +21,12 @@ final class TokenAuthenticator
             throw self::unauthorized();
         }
 
-        $statement = $this->pdo->prepare(
+        $row = $this->db->fetchAssociative(
             'SELECT t.id, t.kind, t.account_id, t.device_id, t.session_id, t.step, t.client_id'
             . ' FROM tokens t JOIN accounts a ON a.id = t.account_id'
             . " WHERE t.token_hash = ? AND t.expires_at > now() AND t.used_at IS NULL AND a.status = 'active'",
+            [Tokens::hash($m[1])],
         );
-        $statement->execute([Tokens::hash($m[1])]);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
         if (!is_array($row) || !in_array($row['kind'], $kinds, true)) {
             throw self::unauthorized();
         }

@@ -17,7 +17,7 @@ final class ListTest extends SessionTestCase
     public function testListsTheOwnDevicesAndMarksTheCurrentOne(): void
     {
         // Arrange
-        $devices = new DeviceService($this->pdo, $this->recordingMailer(), $this->login, new RateLimiter($this->pdo));
+        $devices = new DeviceService($this->db, $this->recordingMailer(), $this->login, new RateLimiter($this->db));
 
         // Act
         $list = $devices->list($this->access);
@@ -33,7 +33,7 @@ final class ListTest extends SessionTestCase
     {
         // Arrange
         $foreign = $this->foreignDevice();
-        $devices = new DeviceService($this->pdo, $this->recordingMailer(), $this->login, new RateLimiter($this->pdo));
+        $devices = new DeviceService($this->db, $this->recordingMailer(), $this->login, new RateLimiter($this->db));
 
         // Act
         $list = $devices->list($this->access);

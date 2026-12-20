@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace OwnPass\Auth;
 
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
 
 /** The login flow of openapi.yaml: credentials, then device, then second factor, then a session. */
 final class LoginService
@@ -14,7 +14,7 @@ final class LoginService
     private const REFRESH_SECONDS = 2592000;
     private const PENDING_SECONDS = 600;
 
-    public function __construct(private readonly PDO $pdo, private readonly RateLimiter $limiter)
+    public function __construct(private readonly Connection $db, private readonly RateLimiter $limiter)
     {
     }
 
@@ -24,9 +24,7 @@ final class LoginService
         $this->limiter->hit('login:ip:' . $remoteAddress, 60, 900);
         $this->limiter->hit('login:email:' . strtolower($email), 10, 900);
 
-        $statement = $this->pdo->prepare('SELECT * FROM accounts WHERE email = ?');
-        $statement->execute([$email]);
-        $account = $statement->fetch(PDO::FETCH_ASSOC);
+        $account = $this->db->fetchAssociative('SELECT * FROM accounts WHERE email = ?', [$email]);
 
         if (!is_array($account)) {
             // Same work as a real check, so an unknown address costs the same time.
@@ -44,9 +42,7 @@ final class LoginService
 
         $device = null;
         if ($deviceToken !== null) {
-            $found = $this->pdo->prepare('SELECT * FROM devices WHERE device_token_hash = ? AND account_id = ?');
-            $found->execute([Tokens::hash($deviceToken), $account['id']]);
-            $row = $found->fetch(PDO::FETCH_ASSOC);
+            $row = $this->db->fetchAssociative('SELECT * FROM devices WHERE device_token_hash = ? AND account_id = ?', [Tokens::hash($deviceToken), $account['id']]);
             $device = is_array($row) ? $row : null;
         }
 
@@ -75,9 +71,7 @@ final class LoginService
     /** @return array<string, mixed> */
     public function accountById(string $accountId): array
     {
-        $statement = $this->pdo->prepare('SELECT * FROM accounts WHERE id = ?');
-        $statement->execute([$accountId]);
-        $account = $statement->fetch(PDO::FETCH_ASSOC);
+        $account = $this->db->fetchAssociative('SELECT * FROM accounts WHERE id = ?', [$accountId]);
         if (!is_array($account)) {
             throw self::invalidCredentials();
         }
@@ -91,8 +85,8 @@ final class LoginService
      */
     public function authenticated(array $account, string $deviceId, string $clientId): array
     {
-        $this->pdo->prepare('UPDATE accounts SET last_login_at = now() WHERE id = ?')->execute([$account['id']]);
-        $this->pdo->prepare('UPDATE devices SET last_seen_at = now() WHERE id = ?')->execute([$deviceId]);
+        $this->db->executeStatement('UPDATE accounts SET last_login_at = now() WHERE id = ?', [$account['id']]);
+        $this->db->executeStatement('UPDATE devices SET last_seen_at = now() WHERE id = ?', [$deviceId]);
 
         return [
             'status' => 'authenticated',
@@ -115,16 +109,14 @@ final class LoginService
      */
     public function issueSession(string $accountId, string $deviceId, string $clientId, string $sessionId): array
     {
-        $insert = $this->pdo->prepare(
-            'INSERT INTO tokens (id, kind, token_hash, account_id, device_id, session_id, client_id, expires_at)'
-            . " VALUES (?, ?, ?, ?, ?, ?, ?, now() + (? || ' seconds')::interval) RETURNING expires_at",
-        );
+        $insert = 'INSERT INTO tokens (id, kind, token_hash, account_id, device_id, session_id, client_id, expires_at)'
+            . " VALUES (?, ?, ?, ?, ?, ?, ?, now() + (? || ' seconds')::interval) RETURNING expires_at";
         $out = [];
         foreach ([['access', self::ACCESS_SECONDS], ['refresh', self::REFRESH_SECONDS]] as [$kind, $seconds]) {
             $token = Tokens::generate();
-            $insert->execute([Tokens::uuid(), $kind, Tokens::hash($token), $accountId, $deviceId, $sessionId, $clientId, $seconds]);
+            $expiresAt = $this->db->fetchOne($insert, [Tokens::uuid(), $kind, Tokens::hash($token), $accountId, $deviceId, $sessionId, $clientId, $seconds]);
             $out[$kind . 'Token'] = $token;
-            $out[$kind . 'TokenExpiresAt'] = self::time((string) $insert->fetchColumn());
+            $out[$kind . 'TokenExpiresAt'] = self::time((string) $expiresAt);
         }
 
         return $out;
@@ -137,20 +129,18 @@ final class LoginService
     private function pending(array $account, string $step, string $clientId, ?string $deviceId): array
     {
         $token = Tokens::generate();
-        $insert = $this->pdo->prepare(
+        $expiresAt = $this->db->fetchOne(
             "INSERT INTO tokens (id, kind, token_hash, account_id, device_id, session_id, step, client_id, expires_at)"
             . " VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, now() + (? || ' seconds')::interval) RETURNING expires_at",
+            [Tokens::uuid(), Tokens::hash($token), $account['id'], $deviceId, Tokens::uuid(), $step, $clientId, self::PENDING_SECONDS],
         );
-        $insert->execute([Tokens::uuid(), Tokens::hash($token), $account['id'], $deviceId, Tokens::uuid(), $step, $clientId, self::PENDING_SECONDS]);
 
-        return ['status' => $step, 'pendingToken' => $token, 'pendingTokenExpiresAt' => self::time((string) $insert->fetchColumn())];
+        return ['status' => $step, 'pendingToken' => $token, 'pendingTokenExpiresAt' => self::time((string) $expiresAt)];
     }
 
     private function assertClientEnabled(string $clientId): void
     {
-        $statement = $this->pdo->prepare('SELECT enabled FROM clients WHERE id = ?');
-        $statement->execute([$clientId]);
-        if (!$statement->fetchColumn()) {
+        if (!$this->db->fetchOne('SELECT enabled FROM clients WHERE id = ?', [$clientId])) {
             throw new ProblemException(403, 'client_disabled', 'The client is not enabled');
         }
     }

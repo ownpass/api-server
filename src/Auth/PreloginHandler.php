@@ -6,7 +6,7 @@ namespace OwnPass\Auth;
 
 use Laminas\Diactoros\Response\JsonResponse;
 use OwnPass\Http\Fields;
-use PDO;
+use Doctrine\DBAL\Connection;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -15,7 +15,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 final class PreloginHandler implements RequestHandlerInterface
 {
     public function __construct(
-        private readonly PDO $pdo,
+        private readonly Connection $db,
         private readonly RateLimiter $limiter,
         private readonly string $serverSecret,
     ) {
@@ -57,9 +57,7 @@ final class PreloginHandler implements RequestHandlerInterface
             'version' => 1, 'algorithm' => 'argon2id', 'memoryKiB' => 65536, 'iterations' => 3, 'parallelism' => 1,
             'salt' => self::fakeSalt($this->serverSecret, $email),
         ];
-        $statement = $this->pdo->prepare('SELECT kdf FROM accounts WHERE email = ?');
-        $statement->execute([$email]);
-        $stored = $statement->fetchColumn();
+        $stored = $this->db->fetchOne('SELECT kdf FROM accounts WHERE email = ?', [$email]);
         if (is_string($stored)) {
             $kdf = self::ordered(json_decode($stored, true, flags: JSON_THROW_ON_ERROR));
         }

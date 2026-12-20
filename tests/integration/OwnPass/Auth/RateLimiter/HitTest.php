@@ -17,7 +17,7 @@ final class HitTest extends DatabaseTestCase
     public function testAllowsUpToTheLimitThenAnswers429WithRetryAfter(): void
     {
         // Arrange
-        $limiter = new RateLimiter($this->pdo);
+        $limiter = new RateLimiter($this->db);
         $limiter->hit('k', 2, 60);
         $limiter->hit('k', 2, 60);
 
@@ -36,7 +36,7 @@ final class HitTest extends DatabaseTestCase
     public function testKeysDoNotShareACounter(): void
     {
         // Arrange
-        $limiter = new RateLimiter($this->pdo);
+        $limiter = new RateLimiter($this->db);
         $limiter->hit('a', 1, 60);
 
         // Act

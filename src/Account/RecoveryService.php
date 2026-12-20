@@ -8,13 +8,13 @@ use OwnPass\Auth\Mailer;
 use OwnPass\Auth\MfaService;
 use OwnPass\Auth\RateLimiter;
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
 
 /** Getting back into an account with the recovery key (crypto-spec 5.6). */
 class RecoveryService
 {
     public function __construct(
-        private readonly PDO $pdo,
+        private readonly Connection $db,
         private readonly RateLimiter $limiter,
         private readonly MfaService $mfa,
         private readonly Mailer $mailer,
@@ -62,11 +62,9 @@ class RecoveryService
         }
         $verifier = password_hash($authKey, PASSWORD_ARGON2ID);
 
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
-            $statement = $this->pdo->prepare('SELECT * FROM accounts WHERE id = ? FOR UPDATE');
-            $statement->execute([$account['id']]);
-            $locked = $statement->fetch(PDO::FETCH_ASSOC);
+            $locked = $this->db->fetchAssociative('SELECT * FROM accounts WHERE id = ? FOR UPDATE', [$account['id']]);
             if (!is_array($locked) || $locked['recovery_auth_verifier'] !== $account['recovery_auth_verifier']) {
                 throw self::invalid();
             }
@@ -74,13 +72,12 @@ class RecoveryService
                 throw self::invalid();
             }
 
-            $this->pdo->prepare('UPDATE accounts SET kdf = ?::jsonb, auth_verifier = ?, protected_vault_key = ? WHERE id = ?')
-                ->execute([json_encode($kdf, JSON_THROW_ON_ERROR), $verifier, $protectedVaultKey, $account['id']]);
-            $this->pdo->prepare('DELETE FROM tokens WHERE account_id = ?')->execute([$account['id']]);
-            $this->pdo->commit();
+            $this->db->executeStatement('UPDATE accounts SET kdf = ?::jsonb, auth_verifier = ?, protected_vault_key = ? WHERE id = ?', [json_encode($kdf, JSON_THROW_ON_ERROR), $verifier, $protectedVaultKey, $account['id']]);
+            $this->db->executeStatement('DELETE FROM tokens WHERE account_id = ?', [$account['id']]);
+            $this->db->commit();
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
             }
             throw $e;
         }
@@ -102,9 +99,7 @@ class RecoveryService
     /** @return array<string, mixed>|null */
     private function find(string $email): ?array
     {
-        $statement = $this->pdo->prepare("SELECT * FROM accounts WHERE email = ? AND status = 'active'");
-        $statement->execute([$email]);
-        $account = $statement->fetch(PDO::FETCH_ASSOC);
+        $account = $this->db->fetchAssociative("SELECT * FROM accounts WHERE email = ? AND status = 'active'", [$email]);
 
         return is_array($account) ? $account : null;
     }

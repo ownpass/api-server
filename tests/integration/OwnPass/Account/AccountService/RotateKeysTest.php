@@ -22,9 +22,11 @@ final class RotateKeysTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->accounts = new AccountService($this->pdo, $this->login, new RateLimiter($this->pdo));
-        $this->pdo->prepare('INSERT INTO records (id, owner_id, key, data) VALUES (?, ?, ?, ?)')
-            ->execute([self::RECORD, $this->access->accountId, self::enc('K'), self::enc('P')]);
+        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
+        $this->db->executeStatement(
+            'INSERT INTO records (id, owner_id, key, data) VALUES (?, ?, ?, ?)',
+            [self::RECORD, $this->access->accountId, self::enc('K'), self::enc('P')],
+        );
     }
 
     /**
@@ -45,8 +47,10 @@ final class RotateKeysTest extends SessionTestCase
     private function share(): void
     {
         $this->foreignAccount();
-        $this->pdo->prepare("INSERT INTO record_shares (record_id, recipient_id, access, key) VALUES (?, ?, 'view', ?)")
-            ->execute([self::RECORD, self::FOREIGN_ACCOUNT, self::enc('S')]);
+        $this->db->executeStatement(
+            "INSERT INTO record_shares (record_id, recipient_id, access, key) VALUES (?, ?, 'view', ?)",
+            [self::RECORD, self::FOREIGN_ACCOUNT, self::enc('S')],
+        );
     }
 
     public function testStoresTheNewAccountKeysAndTheRewrappedRecordKey(): void
@@ -97,7 +101,7 @@ final class RotateKeysTest extends SessionTestCase
     public function testAMovedRevisionRejectsTheWholeRequestAndNamesTheRecord(): void
     {
         // Arrange
-        $this->pdo->exec("UPDATE records SET revision = 2 WHERE id = '" . self::RECORD . "'");
+        $this->db->executeStatement("UPDATE records SET revision = 2 WHERE id = '" . self::RECORD . "'");
         $request = $this->request();
 
         // Act
@@ -112,7 +116,7 @@ final class RotateKeysTest extends SessionTestCase
     public function testAConflictChangesNothingAtAll(): void
     {
         // Arrange
-        $this->pdo->exec("UPDATE records SET revision = 2 WHERE id = '" . self::RECORD . "'");
+        $this->db->executeStatement("UPDATE records SET revision = 2 WHERE id = '" . self::RECORD . "'");
         $before = $this->scalar("SELECT protected_vault_key || (SELECT key FROM records) FROM accounts WHERE id = '{$this->access->accountId}'");
 
         // Act
@@ -150,7 +154,7 @@ final class RotateKeysTest extends SessionTestCase
     public function testADeletedRecordNeedsNoRotation(): void
     {
         // Arrange
-        $this->pdo->exec("UPDATE records SET key = NULL, data = NULL, deleted_at = now() WHERE id = '" . self::RECORD . "'");
+        $this->db->executeStatement("UPDATE records SET key = NULL, data = NULL, deleted_at = now() WHERE id = '" . self::RECORD . "'");
         $request = $this->request([]);
 
         // Act
@@ -191,7 +195,7 @@ final class RotateKeysTest extends SessionTestCase
     {
         // Arrange
         $this->share();
-        $this->pdo->exec('UPDATE record_shares SET key = NULL, removed_at = now()');
+        $this->db->executeStatement('UPDATE record_shares SET key = NULL, removed_at = now()');
         $request = $this->request([['id' => self::RECORD, 'expectedRevision' => 1, 'key' => self::enc('N'), 'data' => self::enc('Q'), 'shares' => []]]);
 
         // Act

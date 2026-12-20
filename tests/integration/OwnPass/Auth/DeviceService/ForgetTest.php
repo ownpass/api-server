@@ -19,7 +19,7 @@ final class ForgetTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->devices = new DeviceService($this->pdo, $this->recordingMailer(), $this->login, new RateLimiter($this->pdo));
+        $this->devices = new DeviceService($this->db, $this->recordingMailer(), $this->login, new RateLimiter($this->db));
     }
 
     public function testAForgottenDeviceNeedsANewActivationToLogIn(): void

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Account\PdoAccountRegistrar;
 
+use Doctrine\DBAL\Connection;
 use OwnPass\Account\PdoAccountRegistrar;
 use OwnPass\Account\RegisterRequestValidator;
-use OwnPass\Database\Migrator;
 use OwnPass\Http\ProblemException;
 use OwnPass\Tests\Unit\OwnPass\Account\RegisterRequestValidator\ValidateTest;
-use PDO;
+use OwnPass\Database\ConnectionFactory;
+use OwnPass\Database\Migrations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversMethod;
 use PHPUnit\Framework\TestCase;
@@ -19,29 +20,24 @@ use PHPUnit\Framework\TestCase;
 #[CoversMethod(PdoAccountRegistrar::class, 'register')]
 final class RegisterTest extends TestCase
 {
-    private PDO $pdo;
+    private Connection $db;
 
     protected function setUp(): void
     {
-        $this->pdo = new PDO(
-            (string) getenv('DATABASE_URL'),
-            (string) getenv('DATABASE_USER'),
-            (string) getenv('DATABASE_PASSWORD'),
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-        );
-        $this->pdo->exec('DROP SCHEMA IF EXISTS register_test CASCADE; CREATE SCHEMA register_test; SET search_path TO register_test, public');
-        (new Migrator($this->pdo, __DIR__ . '/../../../../../migrations'))->migrate();
+        $this->db = ConnectionFactory::fromEnvironment();
+        $this->db->executeStatement('DROP SCHEMA IF EXISTS register_test CASCADE; CREATE SCHEMA register_test; SET search_path TO register_test, public');
+        Migrations::migrate($this->db);
     }
 
     protected function tearDown(): void
     {
-        $this->pdo->exec('SET search_path TO public; DROP SCHEMA IF EXISTS register_test CASCADE');
+        $this->db->executeStatement('SET search_path TO public; DROP SCHEMA IF EXISTS register_test CASCADE');
     }
 
     public function testTheFirstAccountBecomesAnAdministratorAndStoresOnlyHashes(): void
     {
         // Arrange
-        $registrar = new PdoAccountRegistrar($this->pdo);
+        $registrar = new PdoAccountRegistrar($this->db);
         $data = $this->data([]);
 
         // Act
@@ -49,9 +45,7 @@ final class RegisterTest extends TestCase
 
         // Assert
         self::assertSame('admin', $account['role']);
-        $statement = $this->pdo->query('SELECT auth_verifier FROM accounts');
-        self::assertNotFalse($statement);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        $row = $this->db->fetchAssociative('SELECT auth_verifier FROM accounts');
         self::assertIsArray($row);
         self::assertStringStartsWith('$argon2id$', $row['auth_verifier']);
         self::assertTrue(password_verify($data->authKey, $row['auth_verifier']));
@@ -60,7 +54,7 @@ final class RegisterTest extends TestCase
     public function testASecondRegistrationWithoutInvitationIsClosed(): void
     {
         // Arrange
-        $registrar = new PdoAccountRegistrar($this->pdo);
+        $registrar = new PdoAccountRegistrar($this->db);
         $registrar->register($this->data([]));
 
         // Act
@@ -74,13 +68,14 @@ final class RegisterTest extends TestCase
     public function testAnInvitationGivesNameEmailAndRoleAndWorksOnce(): void
     {
         // Arrange
-        $registrar = new PdoAccountRegistrar($this->pdo);
+        $registrar = new PdoAccountRegistrar($this->db);
         $registrar->register($this->data([]));
         $token = str_repeat('t', 40);
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "INSERT INTO invitations (id, email, name, role, token_hash, expires_at)"
             . " VALUES ('0193a7c0-0000-7000-8000-0000000000a1', 'bob@example.com', 'Bob', 'user', ?, now() + interval '1 day')",
-        )->execute([hash('sha256', $token)]);
+            [hash('sha256', $token)],
+        );
         $invited = $this->data(['accountId' => '0193a7c0-0000-7000-8000-000000000002', 'email' => 'ignored@example.com', 'name' => 'Ignored', 'invitationToken' => $token]);
 
         // Act
@@ -95,13 +90,14 @@ final class RegisterTest extends TestCase
     public function testAnAccountIdThatAlreadyExistsIsAConflict(): void
     {
         // Arrange
-        $registrar = new PdoAccountRegistrar($this->pdo);
+        $registrar = new PdoAccountRegistrar($this->db);
         $registrar->register($this->data([]));
         $token = str_repeat('u', 40);
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "INSERT INTO invitations (id, email, name, role, token_hash, expires_at)"
             . " VALUES ('0193a7c0-0000-7000-8000-0000000000a2', 'carol@example.com', 'Carol', 'user', ?, now() + interval '1 day')",
-        )->execute([hash('sha256', $token)]);
+            [hash('sha256', $token)],
+        );
 
         // Act
         $problem = $this->problemOf($registrar, $this->data(['invitationToken' => $token]));

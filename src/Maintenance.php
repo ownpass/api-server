@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace OwnPass;
 
-use PDO;
+use Doctrine\DBAL\Connection;
 
 /** The periodic clean-up (bin/purge). Safe to run as often as wanted, and by more than one process. */
 class Maintenance
 {
-    public function __construct(private readonly PDO $pdo, private readonly int $tombstoneRetentionDays = 90)
+    public function __construct(private readonly Connection $db, private readonly int $tombstoneRetentionDays = 90)
     {
     }
 
@@ -18,21 +18,21 @@ class Maintenance
      */
     public function purge(): array
     {
-        $count = $this->run(...);
+        $count = fn (string $sql, array $params = []): int => (int) $this->db->executeStatement($sql, $params);
 
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
             // Keep the order of change_seq: the floor has to be raised in the same step that deletes the tombstones.
-            $this->pdo->exec('SELECT pg_advisory_xact_lock(7002)');
+            $this->db->executeQuery('SELECT pg_advisory_xact_lock(7002)');
             $retention = (string) $this->tombstoneRetentionDays;
-            $floor = $this->pdo->prepare(
+            $this->db->executeStatement(
                 "UPDATE sync_state SET tombstone_floor = GREATEST(tombstone_floor, COALESCE(("
                 . " SELECT max(seq) FROM ("
                 . "  SELECT change_seq AS seq FROM records WHERE deleted_at < now() - (? || ' days')::interval"
                 . "  UNION ALL SELECT change_seq FROM record_shares WHERE removed_at < now() - (? || ' days')::interval"
                 . ' ) old), 0))',
+                [$retention, $retention],
             );
-            $floor->execute([$retention, $retention]);
 
             $result = [
                 'rateLimits' => $count("DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'"),
@@ -42,23 +42,14 @@ class Maintenance
                 'tombstones' => $count("DELETE FROM records WHERE deleted_at < now() - (? || ' days')::interval", [$retention]),
                 'shares' => $count("DELETE FROM record_shares WHERE removed_at < now() - (? || ' days')::interval", [$retention]),
             ];
-            $this->pdo->commit();
+            $this->db->commit();
 
             return $result;
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
             }
             throw $e;
         }
-    }
-
-    /** @param list<string> $params */
-    private function run(string $sql, array $params = []): int
-    {
-        $statement = $this->pdo->prepare($sql);
-        $statement->execute($params);
-
-        return $statement->rowCount();
     }
 }

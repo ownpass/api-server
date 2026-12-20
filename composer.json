@@ -7,6 +7,8 @@
         "php": "^8.4",
         "ext-pdo": "*",
         "ext-sodium": "*",
+        "doctrine/dbal": "^4.6",
+        "doctrine/migrations": "^3.10",
         "laminas/laminas-diactoros": "^3.5",
         "laminas/laminas-httphandlerrunner": "^2.11",
         "psr/http-server-handler": "^1.0",

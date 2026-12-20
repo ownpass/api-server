@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace OwnPass\Auth;
 
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\Connection;
 
 /** TOTP as a second login factor: setting it up and turning it off, and finishing a login with a code. */
 class MfaService
@@ -13,7 +13,7 @@ class MfaService
     private const BACKUP_CODES = 10;
 
     public function __construct(
-        private readonly PDO $pdo,
+        private readonly Connection $db,
         private readonly LoginService $login,
         private readonly RateLimiter $limiter,
         private readonly string $issuer = 'OwnPass',
@@ -30,8 +30,8 @@ class MfaService
         }
 
         $secret = Totp::generateSecret();
-        $this->pdo->prepare('UPDATE accounts SET totp_pending_secret = ? WHERE id = ?')->execute([$this->box?->seal($secret) ?? $secret, $auth->accountId]);
-        $this->pdo->commit();
+        $this->db->executeStatement('UPDATE accounts SET totp_pending_secret = ? WHERE id = ?', [$this->box?->seal($secret) ?? $secret, $auth->accountId]);
+        $this->db->commit();
 
         return ['secret' => $secret, 'otpauthUri' => Totp::uri($secret, (string) $account['email'], $this->issuer)];
     }
@@ -48,28 +48,28 @@ class MfaService
         $account = $this->lockedAccount($auth->accountId);
         $pending = $account['totp_pending_secret'];
         if ($account['mfa_enabled'] === true || $pending === null) {
-            $this->pdo->rollBack();
+            $this->db->rollBack();
             throw new ProblemException(400, 'validation_failed', 'The request is not valid', [['field' => 'code', 'message' => 'No setup in progress']]);
         }
         $step = Totp::verify($this->plain((string) $pending), $code, time(), null);
         if ($step === null) {
-            $this->pdo->rollBack();
+            $this->db->rollBack();
             throw new ProblemException(400, 'validation_failed', 'The request is not valid', [['field' => 'code', 'message' => 'The code is not right']]);
         }
 
         $codes = [];
-        $insert = $this->pdo->prepare('INSERT INTO totp_backup_codes (account_id, code_hash) VALUES (?, ?)');
-        $this->pdo->prepare('DELETE FROM totp_backup_codes WHERE account_id = ?')->execute([$auth->accountId]);
+        $this->db->executeStatement('DELETE FROM totp_backup_codes WHERE account_id = ?', [$auth->accountId]);
         for ($i = 0; $i < self::BACKUP_CODES; $i++) {
             $plain = substr(Totp::base32Encode(random_bytes(7)), 0, 10);
-            $insert->execute([$auth->accountId, Tokens::hash($plain)]);
+            $this->db->executeStatement('INSERT INTO totp_backup_codes (account_id, code_hash) VALUES (?, ?)', [$auth->accountId, Tokens::hash($plain)]);
             $codes[] = substr($plain, 0, 5) . '-' . substr($plain, 5);
         }
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             'UPDATE accounts SET totp_secret = totp_pending_secret, totp_pending_secret = NULL, mfa_enabled = true,'
             . ' totp_last_step = ? WHERE id = ?',
-        )->execute([$step, $auth->accountId]);
-        $this->pdo->commit();
+            [$step, $auth->accountId],
+        );
+        $this->db->commit();
 
         return ['backupCodes' => $codes];
     }
@@ -84,12 +84,13 @@ class MfaService
             throw new ProblemException(401, 'invalid_credentials', 'Invalid credentials');
         }
 
-        $this->pdo->beginTransaction();
-        $this->pdo->prepare(
+        $this->db->beginTransaction();
+        $this->db->executeStatement(
             'UPDATE accounts SET totp_secret = NULL, totp_pending_secret = NULL, mfa_enabled = false, totp_last_step = NULL WHERE id = ?',
-        )->execute([$auth->accountId]);
-        $this->pdo->prepare('DELETE FROM totp_backup_codes WHERE account_id = ?')->execute([$auth->accountId]);
-        $this->pdo->commit();
+            [$auth->accountId],
+        );
+        $this->db->executeStatement('DELETE FROM totp_backup_codes WHERE account_id = ?', [$auth->accountId]);
+        $this->db->commit();
     }
 
     /**
@@ -108,11 +109,11 @@ class MfaService
         $account = $this->lockedAccount($auth->accountId);
         $accepted = $this->accepts($account, trim($code));
         if (!$accepted) {
-            $this->pdo->rollBack();
+            $this->db->rollBack();
             throw new ProblemException(401, 'invalid_credentials', 'Invalid credentials');
         }
-        $this->pdo->prepare('DELETE FROM tokens WHERE id = ?')->execute([$auth->tokenId]);
-        $this->pdo->commit();
+        $this->db->executeStatement('DELETE FROM tokens WHERE id = ?', [$auth->tokenId]);
+        $this->db->commit();
 
         return $this->login->authenticated($account, $auth->deviceId, (string) $auth->clientId);
     }
@@ -133,16 +134,14 @@ class MfaService
             if ($step === null) {
                 return false;
             }
-            $this->pdo->prepare('UPDATE accounts SET totp_last_step = ? WHERE id = ?')->execute([$step, $account['id']]);
+            $this->db->executeStatement('UPDATE accounts SET totp_last_step = ? WHERE id = ?', [$step, $account['id']]);
 
             return true;
         }
 
         $plain = strtoupper(str_replace(['-', ' '], '', $code));
-        $used = $this->pdo->prepare('UPDATE totp_backup_codes SET used_at = now() WHERE account_id = ? AND code_hash = ? AND used_at IS NULL');
-        $used->execute([$account['id'], Tokens::hash($plain)]);
-
-        return $used->rowCount() === 1;
+        $used = $this->db->executeStatement('UPDATE totp_backup_codes SET used_at = now() WHERE account_id = ? AND code_hash = ? AND used_at IS NULL', [$account['id'], Tokens::hash($plain)]);
+        return $used === 1;
     }
 
     private function plain(string $stored): string
@@ -157,12 +156,10 @@ class MfaService
      */
     private function lockedAccount(string $accountId): array
     {
-        $this->pdo->beginTransaction();
-        $statement = $this->pdo->prepare('SELECT * FROM accounts WHERE id = ? FOR UPDATE');
-        $statement->execute([$accountId]);
-        $account = $statement->fetch(PDO::FETCH_ASSOC);
+        $this->db->beginTransaction();
+        $account = $this->db->fetchAssociative('SELECT * FROM accounts WHERE id = ? FOR UPDATE', [$accountId]);
         if (!is_array($account)) {
-            $this->pdo->rollBack();
+            $this->db->rollBack();
             throw new ProblemException(401, 'unauthorized', 'Unauthorized', headers: ['WWW-Authenticate' => 'Bearer']);
         }
 

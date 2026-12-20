@@ -20,7 +20,7 @@ final class UpdateTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->accounts = new AccountService($this->pdo, $this->login, new RateLimiter($this->pdo));
+        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
     }
 
     public function testChangesTheNameAndKeepsTheEmail(): void

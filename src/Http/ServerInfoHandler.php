@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace OwnPass\Http;
 
 use Laminas\Diactoros\Response\JsonResponse;
-use PDO;
+use Doctrine\DBAL\Connection;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -14,15 +14,13 @@ final class ServerInfoHandler implements RequestHandlerInterface
 {
     public const VERSION = '1.0.0-dev';
 
-    public function __construct(private readonly PDO $pdo)
+    public function __construct(private readonly Connection $db)
     {
     }
 
     public function handle(ServerRequestInterface $request): ResponseInterface
     {
-        $statement = $this->pdo->query('SELECT EXISTS (SELECT 1 FROM accounts)');
-        \assert($statement !== false);
-        $exists = $statement->fetchColumn();
+        $exists = $this->db->fetchOne('SELECT EXISTS (SELECT 1 FROM accounts)');
 
         return new JsonResponse([
             'name' => 'OwnPass',

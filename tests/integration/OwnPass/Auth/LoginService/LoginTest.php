@@ -23,7 +23,7 @@ final class LoginTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->login = new LoginService($this->pdo, new RateLimiter($this->pdo));
+        $this->login = new LoginService($this->db, new RateLimiter($this->db));
     }
 
     public function testAWrongAuthKeyAndAnUnknownEmailGiveTheSameProblem(): void
@@ -75,7 +75,7 @@ final class LoginTest extends DatabaseTestCase
         // Arrange
         $this->createAccount();
         $deviceToken = $this->activatedDevice();
-        $this->pdo->exec('UPDATE accounts SET mfa_enabled = true');
+        $this->db->executeStatement('UPDATE accounts SET mfa_enabled = true');
 
         // Act
         $result = $this->login->login('alice@example.com', self::AUTH_KEY, 'control-panel', $deviceToken, '10.0.0.1');
@@ -89,7 +89,7 @@ final class LoginTest extends DatabaseTestCase
     {
         // Arrange
         $this->createAccount();
-        $this->pdo->exec("UPDATE clients SET enabled = false WHERE id = 'android-app'");
+        $this->db->executeStatement("UPDATE clients SET enabled = false WHERE id = 'android-app'");
 
         // Act
         $problem = $this->problemOf(fn () => $this->login->login('alice@example.com', self::AUTH_KEY, 'android-app', null, '10.0.0.1'));
@@ -102,7 +102,7 @@ final class LoginTest extends DatabaseTestCase
     {
         // Arrange
         $this->createAccount();
-        $this->pdo->exec("UPDATE accounts SET status = 'inactive'");
+        $this->db->executeStatement("UPDATE accounts SET status = 'inactive'");
 
         // Act
         $problem = $this->problemOf(fn () => $this->login->login('alice@example.com', self::AUTH_KEY, 'control-panel', null, '10.0.0.1'));
@@ -130,8 +130,8 @@ final class LoginTest extends DatabaseTestCase
     /** Runs the device flow of the spec and returns the device token of an activated device. */
     private function activatedDevice(): string
     {
-        $limiter = new RateLimiter($this->pdo);
-        $devices = new DeviceService($this->pdo, $this->recordingMailer(), $this->login, $limiter);
+        $limiter = new RateLimiter($this->db);
+        $devices = new DeviceService($this->db, $this->recordingMailer(), $this->login, $limiter);
         $pending = $this->login->login('alice@example.com', self::AUTH_KEY, 'control-panel', null, '10.0.0.1');
         $registered = $devices->register($this->authenticate($pending['pendingToken'], 'pending'), 'Laptop', null, '10.0.0.1', 'test');
         $devices->activate($this->authenticate($pending['pendingToken'], 'pending'), $registered['device']['id'], $this->lastCode());

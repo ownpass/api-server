@@ -22,7 +22,7 @@ final class WriteTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->types = new ItemTypeService($this->pdo);
+        $this->types = new ItemTypeService($this->db);
     }
 
     public function testACreatedTypeIsListed(): void

@@ -25,10 +25,10 @@ abstract class SessionTestCase extends DatabaseTestCase
     {
         parent::setUp();
         $this->createAccount();
-        $limiter = new RateLimiter($this->pdo);
-        $this->login = new LoginService($this->pdo, $limiter);
-        $this->mfa = new MfaService($this->pdo, $this->login, $limiter);
-        $devices = new DeviceService($this->pdo, $this->recordingMailer(), $this->login, $limiter);
+        $limiter = new RateLimiter($this->db);
+        $this->login = new LoginService($this->db, $limiter);
+        $this->mfa = new MfaService($this->db, $this->login, $limiter);
+        $devices = new DeviceService($this->db, $this->recordingMailer(), $this->login, $limiter);
 
         $pending = $this->login->login('alice@example.com', self::AUTH_KEY, 'control-panel', null, '10.0.0.1');
         $registered = $devices->register($this->authenticate($pending['pendingToken'], 'pending'), 'Laptop', null, '10.0.0.1', 'test');
@@ -69,12 +69,13 @@ abstract class SessionTestCase extends DatabaseTestCase
     protected function foreignAccount(): string
     {
         $accountId = self::FOREIGN_ACCOUNT;
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             'INSERT INTO accounts (id, name, email, role, status, kdf, auth_verifier, protected_vault_key, public_key,'
             . " encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key)"
             . " SELECT ?, 'Bob', 'bob@example.com', 'user', status, kdf, auth_verifier, protected_vault_key, public_key,"
             . ' encrypted_private_key, recovery_auth_verifier, recovery_protected_vault_key FROM accounts LIMIT 1',
-        )->execute([$accountId]);
+            [$accountId],
+        );
 
         return $accountId;
     }
@@ -96,28 +97,23 @@ abstract class SessionTestCase extends DatabaseTestCase
     {
         $accountId = $this->foreignAccount();
         $deviceId = '0193a7c0-0000-7000-8000-00000000b0b0';
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "INSERT INTO devices (id, account_id, client_id, name, device_token_hash, active) VALUES (?, ?, 'control-panel', 'Bob', 'x', true)",
-        )->execute([$deviceId, $accountId]);
+            [$deviceId, $accountId],
+        );
 
         return $deviceId;
     }
 
     protected function scalar(string $sql): mixed
     {
-        $statement = $this->pdo->query($sql);
-        \assert($statement !== false);
-
-        return $statement->fetchColumn();
+        return $this->db->fetchOne($sql);
     }
 
     /** @return list<string> */
     protected function hashes(): array
     {
-        $statement = $this->pdo->query('SELECT code_hash FROM totp_backup_codes');
-        \assert($statement !== false);
-
-        return array_values(array_map('strval', $statement->fetchAll(\PDO::FETCH_COLUMN)));
+        return array_map('strval', $this->db->fetchFirstColumn('SELECT code_hash FROM totp_backup_codes'));
     }
 
     protected function problemOf(callable $call): ProblemException

@@ -97,9 +97,7 @@ final class VerifyLoginTest extends SessionTestCase
         $this->mfa->verifyLogin($pending, $this->nextCode($secret), '10.0.0.1');
 
         // Assert
-        $left = $this->pdo->prepare('SELECT count(*) FROM tokens WHERE id = ?');
-        $left->execute([$pending->tokenId]);
-        self::assertSame(0, $left->fetchColumn());
+        self::assertSame(0, $this->db->fetchOne('SELECT count(*) FROM tokens WHERE id = ?', [$pending->tokenId]));
     }
 
     public function testTheTenthWrongTryInAWindowIsRateLimited(): void

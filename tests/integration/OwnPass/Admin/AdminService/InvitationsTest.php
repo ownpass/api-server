@@ -27,7 +27,7 @@ final class InvitationsTest extends AdminTestCase
     /** @return array<string, string>|null */
     private function invitationFor(string $token): ?array
     {
-        $accounts = new AccountService($this->pdo, $this->login, new RateLimiter($this->pdo));
+        $accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
         try {
             return $accounts->invitation($token, '10.0.0.1');
         } catch (\OwnPass\Http\ProblemException) {
@@ -132,7 +132,7 @@ final class InvitationsTest extends AdminTestCase
     {
         // Arrange
         $summary = $this->admin->invite($this->access->accountId, 'Carol', 'carol@example.com', 'user');
-        $this->pdo->exec('UPDATE invitations SET accepted_at = now()');
+        $this->db->executeStatement('UPDATE invitations SET accepted_at = now()');
 
         // Act
         $problem = $this->problemOf(fn () => $this->admin->resendInvitation($summary['id']));

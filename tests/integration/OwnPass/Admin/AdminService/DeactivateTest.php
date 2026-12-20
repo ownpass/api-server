@@ -19,9 +19,9 @@ final class DeactivateTest extends RecordTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->admin = new AdminService($this->pdo, $this->recordingMailer(), 'https://vault.example.com');
+        $this->admin = new AdminService($this->db, $this->recordingMailer(), 'https://vault.example.com');
         // Bob stays behind as the administrator, so that Alice can be deactivated.
-        $this->pdo->exec("UPDATE accounts SET role = CASE WHEN email = 'alice@example.com' THEN 'user' ELSE 'admin' END");
+        $this->db->executeStatement("UPDATE accounts SET role = CASE WHEN email = 'alice@example.com' THEN 'user' ELSE 'admin' END");
         $this->create();
         $this->shareWithBob('edit');
     }

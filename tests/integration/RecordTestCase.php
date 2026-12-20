@@ -23,9 +23,9 @@ abstract class RecordTestCase extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $store = new RecordStore($this->pdo);
-        $this->records = new RecordService($this->pdo, $store);
-        $this->shares = new ShareService($this->pdo, $store);
+        $store = new RecordStore($this->db);
+        $this->records = new RecordService($this->db, $store);
+        $this->shares = new ShareService($this->db, $store);
         $this->bobId = $this->foreignAccount();
         $this->bob = $this->asAccount($this->bobId);
     }

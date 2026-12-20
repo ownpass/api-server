@@ -22,18 +22,19 @@ final class InvitationTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->accounts = new AccountService($this->pdo, $this->login, new RateLimiter($this->pdo));
+        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
     }
 
     private function invite(string $sql = ''): string
     {
         $token = Tokens::generate();
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "INSERT INTO invitations (id, email, name, role, token_hash, expires_at, accepted_at)"
             . " VALUES (?, 'carol@example.com', 'Carol', 'user', ?, now() + interval '1 day', NULL)",
-        )->execute([Tokens::uuid(), Tokens::hash($token)]);
+            [Tokens::uuid(), Tokens::hash($token)],
+        );
         if ($sql !== '') {
-            $this->pdo->exec($sql);
+            $this->db->executeStatement($sql);
         }
 
         return $token;

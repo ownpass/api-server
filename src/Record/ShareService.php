@@ -6,12 +6,14 @@ namespace OwnPass\Record;
 
 use OwnPass\Auth\AuthContext;
 use OwnPass\Http\ProblemException;
-use PDO;
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 
 /** Sharing a record with other accounts of the server (crypto-spec 7.8). The share keys are ciphertext to the server. */
 class ShareService
 {
-    public function __construct(private readonly PDO $pdo, private readonly RecordStore $store)
+    public function __construct(private readonly Connection $db, private readonly RecordStore $store)
     {
     }
 
@@ -33,9 +35,7 @@ class ShareService
             $this->ownRecord($auth, $recordId, lock: true);
             $this->assertRecipient($auth, $recipientId);
 
-            $existing = $this->pdo->prepare('SELECT removed_at FROM record_shares WHERE record_id = ? AND recipient_id = ? FOR UPDATE');
-            $existing->execute([$recordId, $recipientId]);
-            $row = $existing->fetch(PDO::FETCH_ASSOC);
+            $row = $this->db->fetchAssociative('SELECT removed_at FROM record_shares WHERE record_id = ? AND recipient_id = ? FOR UPDATE', [$recordId, $recipientId]);
             if (is_array($row) && $row['removed_at'] === null) {
                 throw new ProblemException(409, 'already_exists', 'The record is already shared with this account');
             }
@@ -52,12 +52,12 @@ class ShareService
     {
         return $this->inTransaction(function () use ($auth, $recordId, $recipientId, $access): array {
             $this->ownRecord($auth, $recordId, lock: true);
-            $changed = $this->pdo->prepare(
+            $changed = $this->db->executeStatement(
                 "UPDATE record_shares SET access = ?, change_seq = nextval('change_seq')"
                 . ' WHERE record_id = ? AND recipient_id = ? AND removed_at IS NULL',
+                [$access, $recordId, $recipientId],
             );
-            $changed->execute([$access, $recordId, $recipientId]);
-            if ($changed->rowCount() !== 1) {
+            if ($changed !== 1) {
                 throw RecordService::notFound();
             }
             $this->store->touch($recordId);
@@ -78,11 +78,11 @@ class ShareService
             if ($recipientId !== $auth->accountId || $row['owner_id'] === $auth->accountId) {
                 throw new ProblemException(403, 'forbidden', 'Not allowed');
             }
-            $ended = $this->pdo->prepare(
+            $this->db->executeStatement(
                 "UPDATE record_shares SET key = NULL, removed_at = now(), change_seq = nextval('change_seq')"
                 . ' WHERE record_id = ? AND recipient_id = ? AND removed_at IS NULL',
+                [$recordId, $recipientId],
             );
-            $ended->execute([$recordId, $recipientId]);
             $this->store->touch($recordId);
 
             return null;
@@ -113,14 +113,23 @@ class ShareService
                 $this->assertRecipient($auth, $share['recipientId'], "shares[$index].recipientId");
             }
 
-            $this->pdo->prepare(
+            $this->db->executeStatement(
                 "UPDATE records SET key = ?, data = ?, revision = revision + 1, change_seq = nextval('change_seq'), updated_at = now()"
                 . ' WHERE id = ?',
-            )->execute([$key, $data, $recordId]);
-            $this->pdo->prepare(
-                "UPDATE record_shares SET key = NULL, removed_at = now(), change_seq = nextval('change_seq')"
-                . ' WHERE record_id = ? AND removed_at IS NULL AND NOT (recipient_id = ANY(?::uuid[]))',
-            )->execute([$recordId, '{' . implode(',', array_keys($kept)) . '}']);
+                [$key, $data, $recordId],
+            );
+            // An empty list would become NOT IN (NULL), which matches nothing: without anyone to keep, every share ends.
+            $ended = "UPDATE record_shares SET key = NULL, removed_at = now(), change_seq = nextval('change_seq')"
+                . ' WHERE record_id = ? AND removed_at IS NULL';
+            if ($kept === []) {
+                $this->db->executeStatement($ended, [$recordId]);
+            } else {
+                $this->db->executeStatement(
+                    $ended . ' AND recipient_id NOT IN (?)',
+                    [$recordId, array_keys($kept)],
+                    [ParameterType::STRING, ArrayParameterType::STRING],
+                );
+            }
             foreach ($shares as $share) {
                 $this->writeShare($recordId, $share['recipientId'], $share['access'], $share['key']);
             }
@@ -158,29 +167,26 @@ class ShareService
         if ($recipientId === $auth->accountId) {
             throw self::invalid($field, 'A record cannot be shared with its owner');
         }
-        $active = $this->pdo->prepare("SELECT 1 FROM accounts WHERE id = ? AND status = 'active'");
-        $active->execute([$recipientId]);
-        if ($active->fetchColumn() === false) {
+        if ($this->db->fetchOne("SELECT 1 FROM accounts WHERE id = ? AND status = 'active'", [$recipientId]) === false) {
             throw self::invalid($field, 'Not an active account');
         }
     }
 
     private function writeShare(string $recordId, string $recipientId, string $access, string $key): void
     {
-        $this->pdo->prepare(
+        $this->db->executeStatement(
             "INSERT INTO record_shares (record_id, recipient_id, access, key) VALUES (?, ?, ?, ?)"
             . " ON CONFLICT (record_id, recipient_id) DO UPDATE SET access = excluded.access, key = excluded.key,"
             . " removed_at = NULL, created_at = CASE WHEN record_shares.removed_at IS NULL THEN record_shares.created_at ELSE now() END,"
             . " change_seq = nextval('change_seq')",
-        )->execute([$recordId, $recipientId, $access, $key]);
+            [$recordId, $recipientId, $access, $key],
+        );
     }
 
     /** @return array{recipientId: string, access: string, createdAt: string} */
     private function share(string $recordId, string $recipientId): array
     {
-        $statement = $this->pdo->prepare('SELECT recipient_id, access, created_at FROM record_shares WHERE record_id = ? AND recipient_id = ?');
-        $statement->execute([$recordId, $recipientId]);
-        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        $row = $this->db->fetchAssociative('SELECT recipient_id, access, created_at FROM record_shares WHERE record_id = ? AND recipient_id = ?', [$recordId, $recipientId]);
         \assert(is_array($row));
 
         return RecordStore::shareJson($row);
@@ -198,15 +204,15 @@ class ShareService
      */
     private function inTransaction(callable $work): mixed
     {
-        $this->pdo->beginTransaction();
+        $this->db->beginTransaction();
         try {
             $result = $work();
-            $this->pdo->commit();
+            $this->db->commit();
 
             return $result;
         } catch (\Throwable $e) {
-            if ($this->pdo->inTransaction()) {
-                $this->pdo->rollBack();
+            if ($this->db->isTransactionActive()) {
+                $this->db->rollBack();
             }
             throw $e;
         }

@@ -20,7 +20,7 @@ final class ReplaceRecoveryKeyTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->accounts = new AccountService($this->pdo, $this->login, new RateLimiter($this->pdo));
+        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
     }
 
     private const RECOVERY_KEY = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';

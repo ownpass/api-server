@@ -27,10 +27,10 @@ final class RefreshTest extends DatabaseTestCase
     {
         parent::setUp();
         $this->createAccount();
-        $limiter = new RateLimiter($this->pdo);
-        $login = new LoginService($this->pdo, $limiter);
-        $this->sessions = new SessionService($this->pdo, $login);
-        $devices = new DeviceService($this->pdo, $this->recordingMailer(), $login, $limiter);
+        $limiter = new RateLimiter($this->db);
+        $login = new LoginService($this->db, $limiter);
+        $this->sessions = new SessionService($this->db, $login);
+        $devices = new DeviceService($this->db, $this->recordingMailer(), $login, $limiter);
         $pending = $login->login('alice@example.com', self::AUTH_KEY, 'control-panel', null, '10.0.0.1');
         $registered = $devices->register($this->authenticate($pending['pendingToken'], 'pending'), 'Laptop', null, '10.0.0.1', 'test');
         $result = $devices->activate($this->authenticate($pending['pendingToken'], 'pending'), $registered['device']['id'], $this->lastCode());
@@ -50,7 +50,7 @@ final class RefreshTest extends DatabaseTestCase
         self::assertNotSame($old['refreshToken'], $new['refreshToken']);
         self::assertNotSame($old['accessToken'], $new['accessToken']);
         $this->expectException(ProblemException::class);
-        (new TokenAuthenticator($this->pdo))->authenticate(
+        (new TokenAuthenticator($this->db))->authenticate(
             (new ServerRequest())->withHeader('Authorization', 'Bearer ' . $old['accessToken']),
             ['access'],
         );

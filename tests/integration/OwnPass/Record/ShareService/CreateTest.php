@@ -83,7 +83,7 @@ final class CreateTest extends RecordTestCase
     {
         // Arrange
         $this->create();
-        $this->pdo->exec("UPDATE accounts SET status = 'inactive' WHERE email = 'bob@example.com'");
+        $this->db->executeStatement("UPDATE accounts SET status = 'inactive' WHERE email = 'bob@example.com'");
 
         // Act
         $inactive = $this->problemOf(fn () => $this->shareWithBob());
