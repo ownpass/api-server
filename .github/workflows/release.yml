@@ -10,19 +10,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # Everything that never touches a database: the unit tests and static analysis. Takes seconds once the image exists.
+  unit:
     runs-on: ubuntu-latest
-    services:
-      db:
-        image: postgres:18-alpine
-        env: { POSTGRES_DB: ownpass, POSTGRES_USER: ownpass, POSTGRES_PASSWORD: ownpass }
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -h 127.0.0.1 -U ownpass" --health-interval 5s --health-retries 20
-      mysql:
-        image: mysql:8.4
-        env: { MYSQL_DATABASE: ownpass, MYSQL_ROOT_PASSWORD: ownpass }
-        ports: ["3306:3306"]
-        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pownpass" --health-interval 5s --health-retries 30
     steps:
       - uses: actions/checkout@v7
       # The test vectors live in ownpass/spec.
@@ -30,23 +20,80 @@ jobs:
         with:
           repository: ownpass/spec
           path: docs-repo
-      - run: docker build --target dev -t test .
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: dev
+          load: true
+          tags: test
+          cache-from: type=gha,scope=dev
+          cache-to: type=gha,scope=dev,mode=max
+      - uses: actions/cache@v6
+        with:
+          path: vendor
+          key: vendor-${{ hashFiles('composer.lock') }}
+      - run: >
+          docker run --rm -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro" test
+          sh -c "composer install --no-interaction && vendor/bin/phpunit --testsuite unit && vendor/bin/phpstan analyse --no-progress"
+
+  # The integration tests, one job per database, all at the same time. Each needs only its own database.
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: PostgreSQL
+            url: postgresql://localhost/ownpass
+            user: ownpass
+            password: ownpass
+            start: >
+              docker run -d --network host -e POSTGRES_DB=ownpass -e POSTGRES_USER=ownpass -e POSTGRES_PASSWORD=ownpass
+              --health-cmd "pg_isready -h 127.0.0.1 -U ownpass" --health-interval 2s --health-retries 30 postgres:18-alpine
+          - name: SQLite
+            url: sqlite:////tmp/ownpass.sqlite
+            user: ""
+            password: ""
+            start: ""
+          - name: MySQL
+            url: mysql://127.0.0.1/ownpass
+            user: root
+            password: ownpass
+            start: >
+              docker run -d --network host -e MYSQL_DATABASE=ownpass -e MYSQL_ROOT_PASSWORD=ownpass
+              --health-cmd "mysqladmin ping -h 127.0.0.1 -pownpass" --health-interval 2s --health-retries 60 mysql:8.4
+    name: Integration tests (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: ownpass/spec
+          path: docs-repo
+      - name: Start the database
+        if: matrix.start != ''
+        run: |
+          id=$(${{ matrix.start }})
+          until [ "$(docker inspect -f '{{.State.Health.Status}}' "$id")" = healthy ]; do sleep 2; done
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: dev
+          load: true
+          tags: test
+          cache-from: type=gha,scope=dev
+      - uses: actions/cache@v6
+        with:
+          path: vendor
+          key: vendor-${{ hashFiles('composer.lock') }}
       - run: >
           docker run --rm --network host -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
-          -e DATABASE_URL="postgresql://localhost/ownpass" -e DATABASE_USER=ownpass -e DATABASE_PASSWORD=ownpass
-          test sh -c "composer install --no-interaction && vendor/bin/phpunit && vendor/bin/phpstan analyse --no-progress"
-      # The same tests on SQLite.
-      - run: >
-          docker run --rm -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
-          -e DATABASE_URL="sqlite:////tmp/ownpass.sqlite" test vendor/bin/phpunit
-      # And on MySQL.
-      - run: >
-          docker run --rm --network host -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
-          -e DATABASE_URL="mysql://127.0.0.1/ownpass" -e DATABASE_USER=root -e DATABASE_PASSWORD=ownpass
-          test vendor/bin/phpunit
+          -e DATABASE_URL="${{ matrix.url }}" -e DATABASE_USER="${{ matrix.user }}" -e DATABASE_PASSWORD="${{ matrix.password }}"
+          test sh -c "composer install --no-interaction && vendor/bin/phpunit --testsuite integration"
 
   publish:
-    needs: test
+    needs: [unit, integration]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
