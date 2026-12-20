@@ -111,7 +111,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/ownpass/server
+          images: ghcr.io/ownpass/api-server
           tags: |
             type=edge,branch=master
             type=semver,pattern={{version}}
