@@ -25,11 +25,10 @@ jobs:
         options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pownpass" --health-interval 5s --health-retries 30
     steps:
       - uses: actions/checkout@v7
-      # The test vectors live in ownpass/docs. While that is private, DOCS_TOKEN (read access to its contents) is needed.
+      # The test vectors live in ownpass/spec.
       - uses: actions/checkout@v7
         with:
-          repository: ownpass/docs
-          token: ${{ secrets.DOCS_TOKEN || github.token }}
+          repository: ownpass/spec
           path: docs-repo
       - run: docker build --target dev -t test .
       - run: >
