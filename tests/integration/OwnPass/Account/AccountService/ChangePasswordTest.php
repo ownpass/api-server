@@ -79,13 +79,13 @@ final class ChangePasswordTest extends SessionTestCase
     public function testAWrongCurrentKeyChangesNothing(): void
     {
         // Arrange
-        $before = $this->scalar('SELECT auth_verifier || protected_vault_key FROM accounts');
+        $before = $this->row('SELECT auth_verifier, protected_vault_key FROM accounts');
 
         // Act
         $problem = $this->problemOf(fn () => $this->accounts->changePassword($this->access, self::NEW_KEY, $this->newKdf(), self::NEW_KEY, self::enc('C')));
 
         // Assert
         self::assertSame(401, $problem->status);
-        self::assertSame($before, $this->scalar('SELECT auth_verifier || protected_vault_key FROM accounts'));
+        self::assertSame($before, $this->row('SELECT auth_verifier, protected_vault_key FROM accounts'));
     }
 }

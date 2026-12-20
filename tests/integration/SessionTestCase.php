@@ -105,6 +105,12 @@ abstract class SessionTestCase extends DatabaseTestCase
         return $deviceId;
     }
 
+    /** @return array<string, mixed> */
+    protected function row(string $sql): array
+    {
+        return $this->db->fetchAssociative($sql) ?: [];
+    }
+
     protected function scalar(string $sql): mixed
     {
         return $this->db->fetchOne($sql);

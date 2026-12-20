@@ -15,6 +15,8 @@ final class ConnectionSetup implements Middleware
 {
     private const STATEMENTS = [
         'pdo_pgsql' => ["SET TIME ZONE 'UTC'"],
+        // Like Postgres: a statement sees what others committed before it, and no gap locks that cause deadlocks.
+        'pdo_mysql' => ["SET time_zone = '+00:00'", "SET SESSION transaction_isolation = 'READ-COMMITTED'"],
         // Wait for a writer instead of failing, enforce foreign keys, and let reads go on during a write.
         'pdo_sqlite' => ['PRAGMA busy_timeout = 10000', 'PRAGMA foreign_keys = ON', 'PRAGMA journal_mode = WAL'],
     ];

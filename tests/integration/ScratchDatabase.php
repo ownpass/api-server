@@ -26,6 +26,13 @@ final class ScratchDatabase
             return new self(ConnectionFactory::create('sqlite:///' . $file), $file, $name);
         }
         $db = ConnectionFactory::fromEnvironment();
+        if (str_starts_with((string) getenv('DATABASE_URL'), 'mysql:')) {
+            $db->executeStatement("DROP DATABASE IF EXISTS $name");
+            $db->executeStatement("CREATE DATABASE $name");
+            $db->executeStatement("USE $name");
+
+            return new self($db, null, $name);
+        }
         $db->executeStatement("DROP SCHEMA IF EXISTS $name CASCADE; CREATE SCHEMA $name; SET search_path TO $name, public");
 
         return new self($db, null, $name);
@@ -33,6 +40,11 @@ final class ScratchDatabase
 
     public function drop(): void
     {
+        if ($this->file === null && $this->db->getDatabasePlatform() instanceof \Doctrine\DBAL\Platforms\AbstractMySQLPlatform) {
+            $this->db->executeStatement("DROP DATABASE IF EXISTS $this->schema");
+
+            return;
+        }
         if ($this->file === null) {
             $this->db->executeStatement("SET search_path TO public; DROP SCHEMA IF EXISTS $this->schema CASCADE");
 

@@ -18,6 +18,11 @@ jobs:
         env: { POSTGRES_DB: ownpass, POSTGRES_USER: ownpass, POSTGRES_PASSWORD: ownpass }
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -h 127.0.0.1 -U ownpass" --health-interval 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_DATABASE: ownpass, MYSQL_ROOT_PASSWORD: ownpass }
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pownpass" --health-interval 5s --health-retries 30
     steps:
       - uses: actions/checkout@v7
       # The test vectors live in ownpass/docs. While that is private, DOCS_TOKEN (read access to its contents) is needed.
@@ -35,6 +40,11 @@ jobs:
       - run: >
           docker run --rm -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
           -e DATABASE_URL="sqlite:////tmp/ownpass.sqlite" test vendor/bin/phpunit
+      # And on MySQL.
+      - run: >
+          docker run --rm --network host -v "$PWD:/app" -v "$PWD/docs-repo:/docs:ro"
+          -e DATABASE_URL="mysql://127.0.0.1/ownpass" -e DATABASE_USER=root -e DATABASE_PASSWORD=ownpass
+          test vendor/bin/phpunit
 
   publish:
     needs: test

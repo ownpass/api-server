@@ -144,6 +144,8 @@ final class SchemaDefinition
         $editor = Table::editor()
             ->setUnquotedName($name)
             ->setColumns(...$columns)
+            // Compare exactly: MySQL's usual collation would see e and é as one address in a unique index.
+            ->setOptions(['charset' => 'utf8mb4', 'collation' => 'utf8mb4_bin'])
             ->setPrimaryKeyConstraint(PrimaryKeyConstraint::editor()->setUnquotedColumnNames(...$primary)->create());
 
         foreach ([[$unique, IndexType::UNIQUE, 'uniq'], [$indexes, IndexType::REGULAR, 'idx']] as [$sets, $type, $prefix]) {

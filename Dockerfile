@@ -2,7 +2,7 @@
 FROM php:8.4-apache AS prod
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libpq-dev libsodium-dev unzip \
-    && docker-php-ext-install pdo_pgsql sodium \
+    && docker-php-ext-install pdo_pgsql pdo_mysql sodium \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
     && printf 'expose_php=Off\n' > "$PHP_INI_DIR/conf.d/ownpass.ini"
@@ -28,7 +28,7 @@ CMD ["sh", "-c", "su -s /bin/sh www-data -c 'php bin/migrate' && exec apache2-fo
 # Development: the source is mounted over /app. Last, so that a build without a target gives this one.
 FROM php:8.4-cli-alpine AS dev
 RUN apk add --no-cache postgresql-dev libsodium-dev \
- && docker-php-ext-install pdo_pgsql sodium
+ && docker-php-ext-install pdo_pgsql pdo_mysql sodium
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /app
 EXPOSE 8080

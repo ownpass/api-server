@@ -56,13 +56,13 @@ final class ReplaceRecoveryKeyTest extends SessionTestCase
     public function testAWrongCurrentKeyChangesNothing(): void
     {
         // Arrange
-        $before = $this->scalar('SELECT recovery_auth_verifier || recovery_protected_vault_key FROM accounts');
+        $before = $this->row('SELECT recovery_auth_verifier, recovery_protected_vault_key FROM accounts');
 
         // Act
         $problem = $this->problemOf(fn () => $this->accounts->replaceRecoveryKey($this->access, self::RECOVERY_KEY, self::RECOVERY_KEY, self::enc('D')));
 
         // Assert
         self::assertSame(401, $problem->status);
-        self::assertSame($before, $this->scalar('SELECT recovery_auth_verifier || recovery_protected_vault_key FROM accounts'));
+        self::assertSame($before, $this->row('SELECT recovery_auth_verifier, recovery_protected_vault_key FROM accounts'));
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OwnPass\Database;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\Configuration\Connection\ExistingConnection;
 use Doctrine\Migrations\Configuration\Migration\ConfigurationArray;
@@ -42,7 +43,7 @@ final class Migrations
         if (count($plan) === 0) {
             return 0;
         }
-        $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(true));
+        $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(!$db->getDatabasePlatform() instanceof AbstractMySQLPlatform));
 
         return count($plan);
     }

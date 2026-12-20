@@ -117,13 +117,13 @@ final class RotateKeysTest extends SessionTestCase
     {
         // Arrange
         $this->db->executeStatement("UPDATE records SET revision = 2 WHERE id = '" . self::RECORD . "'");
-        $before = $this->scalar("SELECT protected_vault_key || (SELECT record_key FROM records) FROM accounts WHERE id = '{$this->access->accountId}'");
+        $before = $this->row("SELECT protected_vault_key, (SELECT record_key FROM records) AS record_key FROM accounts WHERE id = '{$this->access->accountId}'");
 
         // Act
         $this->problemOf(fn () => $this->accounts->rotateKeys($this->access, $this->request()));
 
         // Assert
-        self::assertSame($before, $this->scalar("SELECT protected_vault_key || (SELECT record_key FROM records) FROM accounts WHERE id = '{$this->access->accountId}'"));
+        self::assertSame($before, $this->row("SELECT protected_vault_key, (SELECT record_key FROM records) AS record_key FROM accounts WHERE id = '{$this->access->accountId}'"));
     }
 
     public function testARecordLeftOutOfTheRequestIsAConflict(): void
