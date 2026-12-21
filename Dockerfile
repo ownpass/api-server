@@ -19,6 +19,10 @@ COPY public public
 COPY resources resources
 COPY src src
 RUN composer dump-autoload --no-dev --optimize
+# The version that the server reports, given by the build of a release. Last of the layers that are built, so that a
+# different version does not rebuild the packages.
+ARG OWNPASS_VERSION=dev
+ENV OWNPASS_VERSION=$OWNPASS_VERSION
 # Where an SQLite database lives. A new volume mounted here takes over the owner.
 RUN install -d -o www-data -g www-data -m 0700 /data
 EXPOSE 8080

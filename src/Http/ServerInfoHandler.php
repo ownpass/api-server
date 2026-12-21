@@ -12,8 +12,6 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final class ServerInfoHandler implements RequestHandlerInterface
 {
-    public const VERSION = '1.0.0-dev';
-
     public function __construct(private readonly Connection $db)
     {
     }
@@ -24,7 +22,8 @@ final class ServerInfoHandler implements RequestHandlerInterface
 
         return new JsonResponse([
             'name' => 'OwnPass',
-            'version' => self::VERSION,
+            // Set when the image is built: the release version, or "edge" for a build of master.
+            'version' => getenv('OWNPASS_VERSION') ?: 'dev',
             'apiVersion' => 1,
             'setupRequired' => !$exists,
             'registration' => 'invitation',

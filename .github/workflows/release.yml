@@ -120,6 +120,7 @@ jobs:
         with:
           context: .
           target: prod
+          build-args: OWNPASS_VERSION=${{ steps.meta.outputs.version }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
