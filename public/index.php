@@ -24,10 +24,10 @@ use OwnPass\Auth\ForgetDeviceHandler;
 use OwnPass\Auth\ListDevicesHandler;
 use OwnPass\Auth\LoginHandler;
 use OwnPass\Auth\LoginService;
-use OwnPass\Auth\LogMailer;
-use OwnPass\Auth\SmtpMailer;
-use Symfony\Component\Mailer\Mailer as SymfonyMailer;
-use Symfony\Component\Mailer\Transport;
+use OwnPass\Auth\MailerFactory;
+use OwnPass\Emergency\EmergencyConfig;
+use OwnPass\Emergency\EmergencyHandler;
+use OwnPass\Emergency\EmergencyService;
 use OwnPass\Auth\LogoutHandler;
 use OwnPass\Auth\PreloginHandler;
 use OwnPass\Auth\BeginTotpHandler;
@@ -73,6 +73,11 @@ use OwnPass\Auth\ResendCodeHandler;
 use OwnPass\Auth\SessionService;
 use OwnPass\Auth\TokenAuthenticator;
 use OwnPass\Http\HealthHandler;
+use OwnPass\Icons\CurlWebClient;
+use OwnPass\Icons\IconConfig;
+use OwnPass\Icons\IconFetcher;
+use OwnPass\Icons\IconHandler;
+use OwnPass\Icons\IconService;
 use OwnPass\Http\Router;
 use OwnPass\Http\ServerInfoHandler;
 use OwnPass\Http\TrustedProxies;
@@ -98,10 +103,8 @@ if (strlen($secret) < 32) {
     exit;
 }
 
-$mailDsn = (string) getenv('MAIL_DSN');
-$mailer = $mailDsn === ''
-    ? new LogMailer()
-    : new SmtpMailer(new SymfonyMailer(Transport::fromDsn($mailDsn)), (string) (getenv('MAIL_FROM') ?: 'OwnPass <no-reply@localhost>'));
+$mailer = MailerFactory::fromEnvironment();
+$publicUrl = (string) (getenv('PUBLIC_URL') ?: 'http://localhost:8080');
 $limiter = new RateLimiter($db);
 $login = new LoginService($db, $limiter);
 $sessions = new SessionService($db, $login);
@@ -113,9 +116,12 @@ $store = new RecordStore($db);
 $records = new RecordService($db, $store);
 $shares = new ShareService($db, $store);
 $admin = new AdminGuard($authenticator, $db);
-$administration = new AdminService($db, $mailer, (string) (getenv('PUBLIC_URL') ?: 'http://localhost:8080'));
+$administration = new AdminService($db, $mailer, $publicUrl);
 $itemTypes = new ItemTypeService($db);
 $accounts = new AccountService($db, $login, $limiter);
+$emergency = new EmergencyService($db, $accounts, $limiter, $mailer, $publicUrl, EmergencyConfig::enabledFromEnvironment());
+
+$icons = new IconService(new IconFetcher(new CurlWebClient()), $limiter, sys_get_temp_dir() . '/ownpass-icons');
 
 $router = new Router();
 $router->add('GET', '/v1/health', new HealthHandler());
@@ -144,6 +150,7 @@ $router->add('POST', '/v1/devices', new RegisterDeviceHandler($authenticator, $d
 $router->add('POST', '/v1/devices/{deviceId}/activate', new ActivateDeviceHandler($authenticator, $devices));
 $router->add('POST', '/v1/devices/{deviceId}/code', new ResendCodeHandler($authenticator, $devices));
 $router->add('GET', '/v1/directory', new SearchDirectoryHandler($authenticator, new DirectoryService($db)));
+$router->add('POST', '/v1/icons', new IconHandler($authenticator, $icons, IconConfig::enabledFromEnvironment()));
 $router->add('GET', '/v1/records', new ListRecordsHandler($authenticator, $records));
 $router->add('POST', '/v1/records', new CreateRecordHandler($authenticator, $records));
 $router->add('GET', '/v1/records/{recordId}', new GetRecordHandler($authenticator, $records));
@@ -154,6 +161,14 @@ $router->add('POST', '/v1/records/{recordId}/shares', new CreateShareHandler($au
 $router->add('PATCH', '/v1/records/{recordId}/shares/{accountId}', new UpdateShareHandler($authenticator, $shares));
 $router->add('DELETE', '/v1/records/{recordId}/shares/{accountId}', new LeaveShareHandler($authenticator, $shares));
 $router->add('POST', '/v1/records/{recordId}/rotate', new RotateRecordHandler($authenticator, $shares));
+$router->add('GET', '/v1/emergency-access', EmergencyHandler::list($authenticator, $emergency));
+$router->add('POST', '/v1/emergency-access', EmergencyHandler::create($authenticator, $emergency));
+$router->add('PATCH', '/v1/emergency-access/{grantId}', EmergencyHandler::update($authenticator, $emergency));
+$router->add('DELETE', '/v1/emergency-access/{grantId}', EmergencyHandler::delete($authenticator, $emergency));
+$router->add('POST', '/v1/emergency-access/{grantId}/request', EmergencyHandler::requestAccess($authenticator, $emergency));
+$router->add('POST', '/v1/emergency-access/{grantId}/cancel', EmergencyHandler::cancel($authenticator, $emergency));
+$router->add('POST', '/v1/emergency-access/{grantId}/refuse', EmergencyHandler::refuse($authenticator, $emergency));
+$router->add('GET', '/v1/emergency-access/{grantId}/vault', EmergencyHandler::vault($authenticator, $emergency));
 $router->add('GET', '/v1/item-types', new ListItemTypesHandler($authenticator, $itemTypes));
 $router->add('POST', '/v1/item-types', new CreateItemTypeHandler($admin, $itemTypes));
 $router->add('PUT', '/v1/item-types/{typeId}', new ReplaceItemTypeHandler($admin, $itemTypes));

@@ -36,6 +36,8 @@ Everything comes from environment variables.
 | `PUBLIC_URL` | The address of the web app, used in invitation mails. |
 | `MAIL_DSN`, `MAIL_FROM` | Where mail goes, such as `smtp://user:password@host:587`. Logging in on a new device needs a mailed code. |
 | `TRUSTED_PROXIES` | Comma separated addresses (CIDR allowed) of a reverse proxy in front of the API. Without it nobody is trusted and `X-Forwarded-For` is ignored. |
+| `EMERGENCY_ACCESS` | `off` turns trusted contacts off. Default on. Give the server and the purge job the same value. |
+| `ICONS` | `off` turns website icons off. Default on. The server needs outgoing HTTPS to fetch them. |
 | `TOMBSTONE_RETENTION_DAYS` | How long deleted items are remembered for syncing devices. Default 90. Give the server and the purge job the same value. |
 
 ## Commands
@@ -43,7 +45,7 @@ Everything comes from environment variables.
 | Command | What it does |
 |---|---|
 | `php bin/migrate` | Brings the database up to date. Other arguments go to Doctrine Migrations, such as `migrations:status`. |
-| `php bin/purge` | Removes expired tokens, rate limit rows, old invitations and old tombstones. Run it every hour. |
+| `php bin/purge` | Removes expired tokens, rate limit rows, old invitations and old tombstones, and sends the emergency access reminders (so it needs the mail settings and `PUBLIC_URL`). Run it every hour. |
 | `php bin/backup > ownpass.sqlite` | A consistent copy of an SQLite database while the server runs. Use `pg_dump` or `mysqldump` for the others. |
 
 The schema is described once in `src/Database/SchemaDefinition.php`, and the initial migration builds from it.

@@ -6,6 +6,8 @@ namespace OwnPass\Http;
 
 use Laminas\Diactoros\Response\JsonResponse;
 use Doctrine\DBAL\Connection;
+use OwnPass\Emergency\EmergencyConfig;
+use OwnPass\Icons\IconConfig;
 use OwnPass\Maintenance;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -29,6 +31,8 @@ final class ServerInfoHandler implements RequestHandlerInterface
             'setupRequired' => !$exists,
             'registration' => 'invitation',
             'cryptoSuite' => 1,
+            'emergencyAccess' => EmergencyConfig::enabledFromEnvironment(),
+            'icons' => IconConfig::enabledFromEnvironment(),
             'limits' => [
                 'maxKeyLength' => 1024,
                 'maxDataLength' => 131072,

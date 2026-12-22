@@ -126,6 +126,8 @@ class AccountService
                 throw new ProblemException(409, 'revision_conflict', 'A record changed since it was read', extra: ['conflictingIds' => $conflicts]);
             }
 
+            $this->rotateGrants($auth, $request->emergencyGrants);
+
             foreach ($request->records as $record) {
                 $this->rotateRecord($record);
             }
@@ -140,6 +142,26 @@ class AccountService
                 $this->db->rollBack();
             }
             throw $e;
+        }
+    }
+
+    /**
+     * The new vault key, wrapped again for every trusted contact (crypto-spec 7.10.4).
+     *
+     * @param array<string, string> $keys grant id to wrapped key
+     */
+    private function rotateGrants(AuthContext $auth, array $keys): void
+    {
+        $existing = array_map('strval', $this->db->fetchFirstColumn('SELECT id FROM emergency_grants WHERE owner_id = ?', [$auth->accountId]));
+        $sent = array_map('strval', array_keys($keys));
+        sort($existing);
+        sort($sent);
+        if ($existing !== $sent) {
+            throw new ProblemException(409, 'grants_mismatch', 'The trusted contacts changed since they were read');
+        }
+
+        foreach ($keys as $id => $key) {
+            $this->db->executeStatement('UPDATE emergency_grants SET grant_key = ? WHERE id = ?', [$key, $id]);
         }
     }
 
@@ -195,7 +217,8 @@ class AccountService
         }
     }
 
-    private function prove(AuthContext $auth, string $currentAuthKey): void
+    /** The password proof that guards a sensitive change. */
+    public function prove(AuthContext $auth, string $currentAuthKey): void
     {
         $this->limiter->hit('proof:account:' . $auth->accountId, 10, 900);
         $account = $this->login->accountById($auth->accountId);

@@ -205,4 +205,35 @@ final class RotateKeysTest extends SessionTestCase
         self::assertSame(self::enc('Q'), $this->scalar("SELECT data FROM records WHERE id = '" . self::RECORD . "'"));
         self::assertNull($this->scalar('SELECT share_key FROM record_shares'));
     }
+
+    private function grant(): void
+    {
+        $this->foreignAccount();
+        $this->db->executeStatement(
+            'INSERT INTO emergency_grants (id, owner_id, contact_id, wait_days, grant_key) VALUES (?, ?, ?, 14, ?)',
+            ['0193a7c0-0000-7000-8000-000000000e01', $this->access->accountId, self::FOREIGN_ACCOUNT, self::enc('G')],
+        );
+    }
+
+    public function testStoresTheRewrappedKeyOfATrustedContact(): void
+    {
+        // Arrange
+        $this->grant();
+        $request = $this->request(override: ['emergencyGrants' => [['id' => '0193a7c0-0000-7000-8000-000000000e01', 'key' => self::enc('H')]]]);
+
+        // Act
+        $this->accounts->rotateKeys($this->access, $request);
+
+        // Assert
+        self::assertSame(self::enc('H'), $this->scalar('SELECT grant_key FROM emergency_grants'));
+    }
+
+    public function testRefusesARotationThatLeavesAContactOut(): void
+    {
+        $this->grant();
+
+        $problem = $this->problemOf(fn () => $this->accounts->rotateKeys($this->access, $this->request()));
+
+        self::assertSame('grants_mismatch', $problem->problemCode);
+    }
 }

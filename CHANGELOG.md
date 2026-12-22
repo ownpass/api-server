@@ -5,6 +5,11 @@ All notable changes to the OwnPass server are listed here, following
 
 ## Unreleased
 
+- Website icons: `POST /v1/icons` fetches the icon of a domain from the site itself, without a third party.
+  `ICONS=off` turns it off.
+- Emergency access: trusted contacts who can read a vault after a waiting period. `EMERGENCY_ACCESS=off` turns it
+  off. `bin/purge` now sends mail, so give it `MAIL_DSN`, `MAIL_FROM` and `PUBLIC_URL`.
+
 ## 0.1.2 - 2026-12-22
 
 - The command line client (`cli`) can log in.

@@ -21,23 +21,37 @@ use Doctrine\DBAL\Types\Types;
  * (docs/crypto-spec.md).
  *
  * "bin/migrate migrations:diff" compares this with a database. It does not see the checks, and a generated SQLite
- * migration that rebuilds a table drops them: add them back by hand. The first migration builds from it until the first
- * release: after that, copy it into that migration and add a new migration for every change.
+ * migration that rebuilds a table drops them: add them back by hand. The first migration builds the tables of the first
+ * release from it, and a later migration can build a whole new table from it (ADDED_LATER). A change to a table of a
+ * release needs its own SQL in a new migration, and the migration that built the table must then stop reading it here.
  */
 final class SchemaDefinition
 {
+    /** Tables that came after the first release, each made by its own migration. */
+    public const ADDED_LATER = ['emergency_grants'];
+
     /** Check constraints by table. The schema classes of Doctrine cannot hold them, so createSql() adds them. */
     private const CHECKS = [
         'accounts' => ["role IN ('user', 'admin')", "status IN ('active', 'inactive')"],
         'invitations' => ["role IN ('user', 'admin')"],
         'tokens' => ["kind IN ('pending', 'access', 'refresh')", "step IN ('device_required', 'mfa_required')"],
+        'emergency_grants' => ['wait_days BETWEEN 1 AND 90'],
         'records' => ['revision >= 1', '(deleted_at IS NULL) = (record_key IS NOT NULL AND data IS NOT NULL)'],
         'record_shares' => ["access IN ('view', 'edit')", '(removed_at IS NULL) = (share_key IS NOT NULL)'],
     ];
 
-    /** @return list<string> the statements that create everything on an empty database */
-    public static function createSql(AbstractPlatform $platform): array
+    /**
+     * @param list<string>|null $only the tables to create, by default those of the first release
+     * @return list<string> the statements that create them
+     */
+    public static function createSql(AbstractPlatform $platform, ?array $only = null): array
     {
+        $tables = array_values(array_filter(
+            self::schema()->getTables(),
+            static fn (Table $table): bool => in_array($table->getObjectName()->toString(), $only ?? [], true)
+                || ($only === null && !in_array($table->getObjectName()->toString(), self::ADDED_LATER, true)),
+        ));
+
         return array_map(static function (string $sql): string {
             foreach (self::CHECKS as $table => $checks) {
                 if (preg_match('/^CREATE TABLE ["`]?' . $table . '["`]? \(/', $sql) === 1) {
@@ -49,7 +63,7 @@ final class SchemaDefinition
             }
 
             return $sql;
-        }, self::schema()->toSql($platform));
+        }, (new Schema($tables))->toSql($platform));
     }
 
     public static function schema(): Schema
@@ -106,6 +120,14 @@ final class SchemaDefinition
                 self::column('change_seq', Types::BIGINT), self::created(), self::time('removed_at'),
             ], ['record_id', 'recipient_id'], indexes: [['recipient_id', 'change_seq'], ['removed_at']],
                 cascade: ['record_id' => 'records', 'recipient_id' => 'accounts']),
+            // The vault key of an owner, wrapped for a trusted contact (crypto-spec 7.10). requested_at starts the waiting
+            // period, notice_stage is the last reminder mail that went out.
+            self::table('emergency_grants', [
+                self::uuid('id'), self::uuid('owner_id'), self::uuid('contact_id'), self::integer('wait_days'),
+                self::string('grant_key', 1024), self::time('requested_at'), self::integer('notice_stage', 0),
+                self::time('vault_read_at'), self::created(),
+            ], ['id'], unique: [['owner_id', 'contact_id']], indexes: [['contact_id']],
+                cascade: ['owner_id' => 'accounts', 'contact_id' => 'accounts']),
             self::table('rate_limits', [
                 self::string('bucket', 64), self::column('window_start', Types::BIGINT), self::integer('hits'),
             ], ['bucket', 'window_start']),

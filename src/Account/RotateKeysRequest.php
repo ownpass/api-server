@@ -4,25 +4,30 @@ declare(strict_types=1);
 
 namespace OwnPass\Account;
 
+use OwnPass\Emergency\EmergencyService;
 use OwnPass\Http\Fields;
 
 /** The validated body of POST /v1/account/rotate-keys. */
 final class RotateKeysRequest
 {
-    /** @param list<RotatedRecord> $records */
+    /**
+     * @param list<RotatedRecord> $records
+     * @param array<string, string> $emergencyGrants grant id to the newly wrapped vault key
+     */
     public function __construct(
         public readonly string $currentAuthKey,
         public readonly string $protectedVaultKey,
         public readonly string $recoveryProtectedVaultKey,
         public readonly string $encryptedPrivateKey,
         public readonly array $records,
+        public readonly array $emergencyGrants = [],
     ) {
     }
 
     /** @param array<string, mixed> $body */
     public static function fromBody(array $body): self
     {
-        $fields = new Fields($body, ['currentAuthKey', 'protectedVaultKey', 'recoveryProtectedVaultKey', 'encryptedPrivateKey', 'records']);
+        $fields = new Fields($body, ['currentAuthKey', 'protectedVaultKey', 'recoveryProtectedVaultKey', 'encryptedPrivateKey', 'records', 'emergencyGrants']);
         $current = $fields->key32('currentAuthKey');
         $vault = $fields->encString('protectedVaultKey');
         $recovery = $fields->encString('recoveryProtectedVaultKey');
@@ -46,10 +51,36 @@ final class RotateKeysRequest
             $seen[$record->id] = true;
             $records[] = $record;
         }
+        $grants = self::grants($fields);
         $fields->done();
         \assert($current !== null && $vault !== null && $recovery !== null && $private !== null);
 
-        return new self($current, $vault, $recovery, $private, $records);
+        return new self($current, $vault, $recovery, $private, $records, $grants);
+    }
+
+    /** @return array<string, string> */
+    private static function grants(Fields $parent): array
+    {
+        $grants = [];
+        foreach ($parent->list('emergencyGrants', EmergencyService::MAX_CONTACTS, required: false) ?? [] as $index => $item) {
+            if (!is_array($item) || array_is_list($item)) {
+                $parent->error("emergencyGrants[$index]", 'Must be an object');
+                continue;
+            }
+            /** @var array<string, mixed> $item */
+            $fields = new Fields($item, ['id', 'key'], "emergencyGrants[$index].");
+            $id = $fields->uuid('id');
+            $key = $fields->encString('key');
+            $parent->absorb($fields);
+            if ($id !== null && $key !== null) {
+                if (isset($grants[$id])) {
+                    $parent->error("emergencyGrants[$index].id", 'Duplicate grant');
+                }
+                $grants[$id] = $key;
+            }
+        }
+
+        return $grants;
     }
 
     /** @param array<string, mixed> $item */
