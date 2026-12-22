@@ -6,6 +6,7 @@ namespace OwnPass\Http;
 
 use Laminas\Diactoros\Response\JsonResponse;
 use Doctrine\DBAL\Connection;
+use OwnPass\Maintenance;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\RequestHandlerInterface;
@@ -28,7 +29,11 @@ final class ServerInfoHandler implements RequestHandlerInterface
             'setupRequired' => !$exists,
             'registration' => 'invitation',
             'cryptoSuite' => 1,
-            'limits' => ['maxKeyLength' => 1024, 'maxDataLength' => 131072, 'tombstoneRetentionDays' => 90],
+            'limits' => [
+                'maxKeyLength' => 1024,
+                'maxDataLength' => 131072,
+                'tombstoneRetentionDays' => Maintenance::tombstoneRetentionDaysFromEnvironment(),
+            ],
         ]);
     }
 }

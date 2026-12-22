@@ -15,6 +15,11 @@ class Maintenance
     {
     }
 
+    public static function tombstoneRetentionDaysFromEnvironment(): int
+    {
+        return (int) (getenv('TOMBSTONE_RETENTION_DAYS') ?: 90);
+    }
+
     /**
      * @return array{rateLimits: int, tokens: int, invitations: int, tombstones: int, shares: int}
      */

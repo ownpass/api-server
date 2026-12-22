@@ -36,7 +36,7 @@ Everything comes from environment variables.
 | `PUBLIC_URL` | The address of the web app, used in invitation mails. |
 | `MAIL_DSN`, `MAIL_FROM` | Where mail goes, such as `smtp://user:password@host:587`. Logging in on a new device needs a mailed code. |
 | `TRUSTED_PROXIES` | Comma separated addresses (CIDR allowed) of a reverse proxy in front of the API. Without it nobody is trusted and `X-Forwarded-For` is ignored. |
-| `TOMBSTONE_RETENTION_DAYS` | How long deleted items are remembered for syncing devices. Default 90. |
+| `TOMBSTONE_RETENTION_DAYS` | How long deleted items are remembered for syncing devices. Default 90. Give the server and the purge job the same value. |
 
 ## Commands
 

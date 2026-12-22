@@ -10,6 +10,6 @@ require __DIR__ . '/../vendor/autoload.php';
 
 $db = ConnectionFactory::fromEnvironment();
 
-$days = (int) (getenv('TOMBSTONE_RETENTION_DAYS') ?: 90);
+$days = Maintenance::tombstoneRetentionDaysFromEnvironment();
 $removed = (new Maintenance($db, $days))->purge();
 echo 'Purged: ' . implode(', ', array_map(static fn (string $k, int $n): string => "$k=$n", array_keys($removed), $removed)) . "\n";
