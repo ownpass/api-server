@@ -135,6 +135,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+      - name: Take the release notes from the changelog
+        run: |
+          awk -v version="[${GITHUB_REF_NAME#v}]" '/^## / { on = ($2 == version); next } /^\[[^]]*\]: / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md"
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
         env:
           GH_TOKEN: ${{ github.token }}

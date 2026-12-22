@@ -1,23 +1,50 @@
 # Changelog
 
-All notable changes to the OwnPass server are listed here, following
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+All notable changes to the OwnPass server are listed here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 0.2.0 - 2026-12-22
+## [Unreleased]
+
+## [0.2.0] - 2026-12-22
+
+### Added
 
 - Website icons: `POST /v1/icons` fetches the icon of a domain from the site itself, without a third party.
   `ICONS=off` turns it off.
-- Emergency access: trusted contacts who can read a vault after a waiting period. `EMERGENCY_ACCESS=off` turns it
-  off. `bin/purge` now sends mail, so give it `MAIL_DSN`, `MAIL_FROM` and `PUBLIC_URL`.
+- Emergency access: trusted contacts who can read a vault after a waiting period. `EMERGENCY_ACCESS=off` turns it off.
 
-## 0.1.2 - 2026-12-22
+### Changed
+
+- `bin/purge` now sends mail, so give it `MAIL_DSN`, `MAIL_FROM` and `PUBLIC_URL`.
+
+## [0.1.2] - 2026-12-22
+
+### Added
 
 - The command line client (`cli`) can log in.
+
+### Fixed
+
 - `/v1/server` reports the configured `TOMBSTONE_RETENTION_DAYS`.
 
-## 0.1.0
+## [0.1.1] - 2026-12-22
+
+### Fixed
+
+- `/v1/server` reports the release version of the image.
+
+## [0.1.0] - 2026-12-21
+
+### Added
 
 - A complete rewrite of the server: zero-knowledge vault, sharing, device approval by mail, two-step verification
   and recovery keys.
 - SQLite, PostgreSQL and MySQL are supported, chosen with `DATABASE_URL`.
 - Published as the image `ghcr.io/ownpass/api-server`.
+
+[Unreleased]: https://github.com/ownpass/api-server/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ownpass/api-server/compare/v0.1.2...v0.2.0
+[0.1.2]: https://github.com/ownpass/api-server/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/ownpass/api-server/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/ownpass/api-server/releases/tag/v0.1.0
