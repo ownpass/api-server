@@ -3,7 +3,7 @@
 All notable changes to the OwnPass server are listed here, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.2.0 - 2026-12-22
 
 - Website icons: `POST /v1/icons` fetches the icon of a domain from the site itself, without a third party.
   `ICONS=off` turns it off.
