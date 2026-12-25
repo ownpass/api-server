@@ -38,7 +38,7 @@ final class MigrateTest extends TestCase
         $second = Migrations::migrate($this->db);
 
         // Assert
-        self::assertSame([3, 0], [$first, $second]);
+        self::assertSame([4, 0], [$first, $second]);
     }
 
     public function testTombstoneMustHaveNoCiphertext(): void

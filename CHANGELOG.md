@@ -6,6 +6,10 @@ All notable changes to the OwnPass server are listed here. The format is based o
 
 ## [Unreleased]
 
+### Added
+
+- The iOS app can log in (client id `ios-app`).
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
