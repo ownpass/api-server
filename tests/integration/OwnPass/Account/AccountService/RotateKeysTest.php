@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Account\AccountService;
 
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Account\AccountService;
 use OwnPass\Account\RotateKeysRequest;
 use OwnPass\Auth\RateLimiter;
@@ -22,7 +23,7 @@ final class RotateKeysTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
+        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db), new SecurityNotices($this->recordingMailer()));
         $this->db->executeStatement(
             'INSERT INTO records (id, owner_id, record_key, data, change_seq) VALUES (?, ?, ?, ?, 0)',
             [self::RECORD, $this->access->accountId, self::enc('K'), self::enc('P')],

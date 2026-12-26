@@ -8,7 +8,15 @@ All notable changes to the OwnPass server are listed here. The format is based o
 
 ### Added
 
+- An account can turn website icons off (`websiteIcons`). The server then fetches none for it.
 - The iOS app can log in (client id `ios-app`).
+
+### Security
+
+- Releases carry a signed build attestation, so you can check that a download was built from this code.
+- Changing the e-mail address and setting up two-factor authentication need the password (`currentAuthKey`).
+  Web apps older than this release cannot do either.
+- The account is mailed when its address, password or two-factor setting changes.
 
 ## [0.2.0] - 2026-12-22
 

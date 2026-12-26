@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration;
 
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Auth\AuthContext;
 use OwnPass\Auth\DeviceService;
 use OwnPass\Auth\LoginService;
@@ -27,7 +28,7 @@ abstract class SessionTestCase extends DatabaseTestCase
         $this->createAccount();
         $limiter = new RateLimiter($this->db);
         $this->login = new LoginService($this->db, $limiter);
-        $this->mfa = new MfaService($this->db, $this->login, $limiter);
+        $this->mfa = new MfaService($this->db, $this->login, $limiter, new SecurityNotices($this->recordingMailer()));
         $devices = new DeviceService($this->db, $this->recordingMailer(), $this->login, $limiter);
 
         $pending = $this->login->login('alice@example.com', self::AUTH_KEY, 'control-panel', null, '10.0.0.1');
@@ -42,7 +43,7 @@ abstract class SessionTestCase extends DatabaseTestCase
     /** @return array{secret: string, backupCodes: list<string>} */
     protected function enableMfa(): array
     {
-        $begin = $this->mfa->begin($this->access);
+        $begin = $this->mfa->begin($this->access, self::AUTH_KEY);
         $confirmed = $this->mfa->confirm($this->access, Totp::code($begin['secret'], intdiv(time(), Totp::PERIOD)));
 
         return ['secret' => $begin['secret'], 'backupCodes' => $confirmed['backupCodes']];

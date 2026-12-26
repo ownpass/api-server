@@ -42,11 +42,14 @@ final class ScratchDatabase
     {
         if ($this->file === null && $this->db->getDatabasePlatform() instanceof \Doctrine\DBAL\Platforms\AbstractMySQLPlatform) {
             $this->db->executeStatement("DROP DATABASE IF EXISTS $this->schema");
+            $this->db->close();
 
             return;
         }
         if ($this->file === null) {
             $this->db->executeStatement("SET search_path TO public; DROP SCHEMA IF EXISTS $this->schema CASCADE");
+            // A database server allows only so many connections, and a test object may outlive its test.
+            $this->db->close();
 
             return;
         }

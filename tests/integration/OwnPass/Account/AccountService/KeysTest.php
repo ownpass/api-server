@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Account\AccountService;
 
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Account\AccountService;
 use OwnPass\Auth\RateLimiter;
 use OwnPass\Tests\Integration\SessionTestCase;
@@ -20,7 +21,7 @@ final class KeysTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
+        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db), new SecurityNotices($this->recordingMailer()));
     }
 
     public function testReturnsTheWrappedKeysOfTheAccount(): void

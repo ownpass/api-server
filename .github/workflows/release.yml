@@ -99,6 +99,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -117,6 +119,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
       - uses: docker/build-push-action@v7
+        id: image
         with:
           context: .
           target: prod
@@ -126,6 +129,12 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Signed proof that GitHub built this image from this commit: "gh attestation verify oci://<image> --repo <repository>".
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/ownpass/api-server
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
 
   release:
     needs: publish

@@ -56,6 +56,7 @@ final class PdoAccountRegistrar implements AccountRegistrar
             'role' => $role,
             'status' => 'active',
             'mfaEnabled' => false,
+            'websiteIcons' => true,
             'publicKey' => $data->publicKey,
             'createdAt' => Time::read($createdAt)->format('Y-m-d\TH:i:s\Z'),
         ];

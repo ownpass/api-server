@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Auth\MfaService;
 
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Auth\MfaService;
 use OwnPass\Auth\RateLimiter;
 use OwnPass\Auth\SecretBox;
@@ -23,13 +24,13 @@ final class SecretStorageTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->sealed = new MfaService($this->db, $this->login, new RateLimiter($this->db), box: new SecretBox('a-server-secret-of-at-least-32-characters'));
+        $this->sealed = new MfaService($this->db, $this->login, new RateLimiter($this->db), new SecurityNotices($this->recordingMailer()), box: new SecretBox('a-server-secret-of-at-least-32-characters'));
     }
 
     public function testTheStoredSecretsAreEncryptedAndTheSetupStillConfirms(): void
     {
         // Arrange
-        $begin = $this->sealed->begin($this->access);
+        $begin = $this->sealed->begin($this->access, self::AUTH_KEY);
 
         // Act
         $pendingStored = (string) $this->scalar('SELECT totp_pending_secret FROM accounts');
@@ -45,7 +46,7 @@ final class SecretStorageTest extends SessionTestCase
     public function testALoginWithAnEncryptedSecretAcceptsTheRightCode(): void
     {
         // Arrange
-        $begin = $this->sealed->begin($this->access);
+        $begin = $this->sealed->begin($this->access, self::AUTH_KEY);
         $this->sealed->confirm($this->access, Totp::code($begin['secret'], intdiv(time(), Totp::PERIOD)));
         $pending = $this->pendingMfa();
 

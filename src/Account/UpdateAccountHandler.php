@@ -23,14 +23,19 @@ final class UpdateAccountHandler implements RequestHandlerInterface
     {
         $auth = $this->auth->authenticate($request, ['access']);
         $body = JsonBody::object($request);
-        $fields = new Fields($body, ['name', 'email']);
+        $fields = new Fields($body, ['name', 'email', 'currentAuthKey', 'websiteIcons']);
         $name = $fields->string('name', min: 1, max: 100, required: false);
         $email = array_key_exists('email', $body) ? $fields->email() : null;
-        if ($body === []) {
-            $fields->error('body', 'At least one of name and email is required');
+        $websiteIcons = $body['websiteIcons'] ?? null;
+        if (array_key_exists('websiteIcons', $body) && !is_bool($websiteIcons)) {
+            $fields->error('websiteIcons', 'Must be true or false');
         }
+        if ($body === []) {
+            $fields->error('body', 'Nothing to change');
+        }
+        $currentAuthKey = array_key_exists('currentAuthKey', $body) ? $fields->key32('currentAuthKey') : null;
         $fields->done();
 
-        return new JsonResponse($this->accounts->update($auth, $name, $email), 200, ['Cache-Control' => 'no-store']);
+        return new JsonResponse($this->accounts->update($auth, $name, $email, $currentAuthKey, is_bool($websiteIcons) ? $websiteIcons : null), 200, ['Cache-Control' => 'no-store']);
     }
 }

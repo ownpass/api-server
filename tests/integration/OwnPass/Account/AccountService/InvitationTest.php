@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Account\AccountService;
 
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Database\Time;
 use OwnPass\Account\AccountService;
 use OwnPass\Auth\Tokens;
@@ -23,7 +24,7 @@ final class InvitationTest extends SessionTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
+        $this->accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db), new SecurityNotices($this->recordingMailer()));
     }
 
     private function invite(string $sql = ''): string

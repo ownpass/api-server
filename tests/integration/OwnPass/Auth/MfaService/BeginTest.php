@@ -20,7 +20,7 @@ final class BeginTest extends SessionTestCase
         // (an account with a signed in device, from setUp)
 
         // Act
-        $result = $this->mfa->begin($this->access);
+        $result = $this->mfa->begin($this->access, self::AUTH_KEY);
 
         // Assert
         self::assertMatchesRegularExpression('/^[A-Z2-7]{32}$/', $result['secret']);
@@ -30,7 +30,7 @@ final class BeginTest extends SessionTestCase
     public function testDoesNotTurnTheFactorOnByItself(): void
     {
         // Arrange
-        $this->mfa->begin($this->access);
+        $this->mfa->begin($this->access, self::AUTH_KEY);
 
         // Act
         $enabled = (bool) $this->scalar('SELECT mfa_enabled FROM accounts');
@@ -45,9 +45,22 @@ final class BeginTest extends SessionTestCase
         $this->enableMfa();
 
         // Act
-        $problem = $this->problemOf(fn () => $this->mfa->begin($this->access));
+        $problem = $this->problemOf(fn () => $this->mfa->begin($this->access, self::AUTH_KEY));
 
         // Assert
         self::assertSame(409, $problem->status);
+    }
+
+    public function testAWrongPasswordStartsNothing(): void
+    {
+        // Arrange
+        $wrong = str_repeat('A', 43);
+
+        // Act
+        $problem = $this->problemOf(fn () => $this->mfa->begin($this->access, $wrong));
+
+        // Assert
+        self::assertSame(401, $problem->status);
+        self::assertNull($this->scalar('SELECT totp_pending_secret FROM accounts'));
     }
 }

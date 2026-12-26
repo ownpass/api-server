@@ -30,6 +30,9 @@ final class SchemaDefinition
     /** Tables that came after the first release, each made by its own migration. */
     public const ADDED_LATER = ['emergency_grants'];
 
+    /** Columns the first release did not have, by table. */
+    private const array COLUMNS_ADDED_LATER = ['accounts' => 'website_icons'];
+
     /** Check constraints by table. The schema classes of Doctrine cannot hold them, so createSql() adds them. */
     private const CHECKS = [
         'accounts' => ["role IN ('user', 'admin')", "status IN ('active', 'inactive')"],
@@ -46,8 +49,15 @@ final class SchemaDefinition
      */
     public static function createSql(AbstractPlatform $platform, ?array $only = null): array
     {
+        $schema = self::schema();
+        if ($only === null) {
+            // A later migration adds these, to new and existing databases alike.
+            foreach (self::COLUMNS_ADDED_LATER as $table => $column) {
+                $schema->getTable($table)->dropColumn($column);
+            }
+        }
         $tables = array_values(array_filter(
-            self::schema()->getTables(),
+            $schema->getTables(),
             static fn (Table $table): bool => in_array($table->getObjectName()->toString(), $only ?? [], true)
                 || ($only === null && !in_array($table->getObjectName()->toString(), self::ADDED_LATER, true)),
         ));
@@ -80,7 +90,7 @@ final class SchemaDefinition
                 self::string('auth_verifier'), self::text('protected_vault_key'), self::text('public_key'),
                 self::text('encrypted_private_key'), self::string('recovery_auth_verifier'), self::text('recovery_protected_vault_key'),
                 self::text('totp_secret', true), self::text('totp_pending_secret', true), self::column('totp_last_step', Types::BIGINT, true),
-                self::flag('mfa_enabled', false), self::created(), self::time('last_login_at'),
+                self::flag('mfa_enabled', false), self::created(), self::time('last_login_at'), self::flag('website_icons', true),
             ], ['id'], unique: [['email_key']]),
             self::table('totp_backup_codes', [
                 self::uuid('account_id'), self::string('code_hash', 64), self::time('used_at'),

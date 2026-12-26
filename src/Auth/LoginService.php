@@ -161,6 +161,7 @@ final class LoginService
             'role' => $account['role'],
             'status' => $account['status'],
             'mfaEnabled' => (bool) $account['mfa_enabled'],
+            'websiteIcons' => (bool) $account['website_icons'],
             'publicKey' => $account['public_key'],
             'createdAt' => self::time((string) $account['created_at']),
         ];

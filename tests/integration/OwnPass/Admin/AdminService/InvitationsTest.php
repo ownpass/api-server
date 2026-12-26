@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration\OwnPass\Admin\AdminService;
 
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Account\AccountService;
 use OwnPass\Admin\AdminService;
 use OwnPass\Auth\RateLimiter;
@@ -27,7 +28,7 @@ final class InvitationsTest extends AdminTestCase
     /** @return array<string, string>|null */
     private function invitationFor(string $token): ?array
     {
-        $accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db));
+        $accounts = new AccountService($this->db, $this->login, new RateLimiter($this->db), new SecurityNotices($this->recordingMailer()));
         try {
             return $accounts->invitation($token, '10.0.0.1');
         } catch (\OwnPass\Http\ProblemException) {

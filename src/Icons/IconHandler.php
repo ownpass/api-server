@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Icons;
 
+use OwnPass\Account\AccountService;
 use Laminas\Diactoros\Response\JsonResponse;
 use OwnPass\Auth\TokenAuthenticator;
 use OwnPass\Http\Fields;
@@ -16,7 +17,7 @@ use Psr\Http\Server\RequestHandlerInterface;
 /** A POST, so that domains do not end up in the access logs of the server or a proxy. */
 final class IconHandler implements RequestHandlerInterface
 {
-    public function __construct(private readonly TokenAuthenticator $auth, private readonly IconService $icons, private readonly bool $enabled)
+    public function __construct(private readonly TokenAuthenticator $auth, private readonly IconService $icons, private readonly bool $enabled, private readonly AccountService $accounts)
     {
     }
 
@@ -32,7 +33,8 @@ final class IconHandler implements RequestHandlerInterface
 
         // A name that may not be asked has no icon, which is not a mistake of the client.
         $domain = Domain::normalize((string) $domain);
-        $icon = $domain === null ? null : $this->icons->find($domain, $auth->accountId);
+        // Turned off by the account: nothing is fetched, also for an app that asks anyway.
+        $icon = $domain === null || !$this->accounts->wantsWebsiteIcons($auth) ? null : $this->icons->find($domain, $auth->accountId);
 
         return new JsonResponse(
             ['icon' => $icon === null ? null : ['type' => $icon->type, 'data' => base64_encode($icon->bytes)]],

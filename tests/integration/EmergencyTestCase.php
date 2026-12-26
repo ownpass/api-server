@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OwnPass\Tests\Integration;
 
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Account\AccountService;
 use OwnPass\Auth\AuthContext;
 use OwnPass\Auth\Mailer;
@@ -32,7 +33,7 @@ abstract class EmergencyTestCase extends SessionTestCase
     protected function service(Mailer $mailer, bool $enabled = true): EmergencyService
     {
         $limiter = new RateLimiter($this->db);
-        $accounts = new AccountService($this->db, $this->login, $limiter);
+        $accounts = new AccountService($this->db, $this->login, $limiter, new SecurityNotices($this->recordingMailer()));
 
         return new EmergencyService($this->db, $accounts, $limiter, $mailer, 'https://vault.example.com', $enabled);
     }

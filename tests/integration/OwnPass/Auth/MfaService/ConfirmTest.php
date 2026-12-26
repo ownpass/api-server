@@ -17,7 +17,7 @@ final class ConfirmTest extends SessionTestCase
     public function testARightCodeTurnsTheFactorOnAndReturnsTenBackupCodes(): void
     {
         // Arrange
-        $begin = $this->mfa->begin($this->access);
+        $begin = $this->mfa->begin($this->access, self::AUTH_KEY);
 
         // Act
         $result = $this->mfa->confirm($this->access, Totp::code($begin['secret'], intdiv(time(), Totp::PERIOD)));
@@ -31,7 +31,7 @@ final class ConfirmTest extends SessionTestCase
     public function testAWrongCodeIsRefusedAndTheFactorStaysOff(): void
     {
         // Arrange
-        $begin = $this->mfa->begin($this->access);
+        $begin = $this->mfa->begin($this->access, self::AUTH_KEY);
         $wrong = Totp::code($begin['secret'], intdiv(time(), Totp::PERIOD) + 10);
 
         // Act

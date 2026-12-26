@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OwnPass\Auth;
 
+use OwnPass\Http\Fields;
+use OwnPass\Http\JsonBody;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -19,6 +21,11 @@ final class BeginTotpHandler implements RequestHandlerInterface
     {
         $auth = $this->auth->authenticate($request, ['access']);
 
-        return new JsonResponse($this->mfa->begin($auth), 200, ['Cache-Control' => 'no-store']);
+        $fields = new Fields(JsonBody::object($request), ['currentAuthKey']);
+        $key = $fields->key32('currentAuthKey');
+        $fields->done();
+        \assert($key !== null);
+
+        return new JsonResponse($this->mfa->begin($auth, $key), 200, ['Cache-Control' => 'no-store']);
     }
 }

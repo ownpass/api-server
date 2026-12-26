@@ -18,16 +18,27 @@ class MfaService
         private readonly Connection $db,
         private readonly LoginService $login,
         private readonly RateLimiter $limiter,
+        private readonly SecurityNotices $notices,
         private readonly string $issuer = 'OwnPass',
         private readonly ?SecretBox $box = null,
     ) {
     }
 
-    /** @return array{secret: string, otpauthUri: string} */
-    public function begin(AuthContext $auth): array
+    /**
+     * Takes the password: whoever only holds a session must not add their own authenticator and lock the owner out.
+     *
+     * @return array{secret: string, otpauthUri: string}
+     */
+    public function begin(AuthContext $auth, string $currentAuthKey): array
     {
+        $this->limiter->hit('mfa-begin:account:' . $auth->accountId, 10, 900);
+        if (!password_verify($currentAuthKey, (string) $this->login->accountById($auth->accountId)['auth_verifier'])) {
+            throw new ProblemException(401, 'invalid_credentials', 'Invalid credentials');
+        }
+
         $account = $this->lockedAccount($auth->accountId);
         if ((bool) $account['mfa_enabled']) {
+            $this->db->rollBack();
             throw new ProblemException(409, 'already_exists', 'A second factor is already on');
         }
 
@@ -72,6 +83,7 @@ class MfaService
             [$step, $auth->accountId],
         );
         $this->db->commit();
+        $this->notices->tell((string) $account['email'], 'Two-factor authentication was turned on', 'Logging in to your OwnPass account now takes a code from an authenticator app.');
 
         return ['backupCodes' => $codes];
     }
@@ -93,6 +105,7 @@ class MfaService
         );
         $this->db->executeStatement('DELETE FROM totp_backup_codes WHERE account_id = ?', [$auth->accountId]);
         $this->db->commit();
+        $this->notices->tell((string) $account['email'], 'Two-factor authentication was turned off', 'Logging in to your OwnPass account no longer takes a code from an authenticator app.');
     }
 
     /**

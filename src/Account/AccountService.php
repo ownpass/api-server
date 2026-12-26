@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace OwnPass\Account;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use OwnPass\Auth\AuthContext;
 use OwnPass\Auth\LoginService;
 use OwnPass\Auth\PreloginHandler;
 use OwnPass\Auth\RateLimiter;
+use OwnPass\Auth\SecurityNotices;
 use OwnPass\Auth\Tokens;
 use OwnPass\Database\Locks;
 use OwnPass\Database\Text;
@@ -23,6 +25,7 @@ class AccountService
         private readonly Connection $db,
         private readonly LoginService $login,
         private readonly RateLimiter $limiter,
+        private readonly SecurityNotices $notices,
     ) {
     }
 
@@ -48,9 +51,22 @@ class AccountService
         return LoginService::accountJson($this->login->accountById($auth->accountId));
     }
 
-    /** @return array<string, mixed> */
-    public function update(AuthContext $auth, ?string $name, ?string $email): array
+    /**
+     * The address is the login name and where activation codes go, so changing it takes the password.
+     *
+     * @return array<string, mixed>
+     */
+    public function update(AuthContext $auth, ?string $name, ?string $email, ?string $currentAuthKey = null, ?bool $websiteIcons = null): array
     {
+        $old = (string) $this->login->accountById($auth->accountId)['email'];
+        $moves = $email !== null && Text::key($email) !== Text::key($old);
+        if ($moves) {
+            if ($currentAuthKey === null) {
+                throw new ProblemException(400, 'validation_failed', 'The request is not valid', [['field' => 'currentAuthKey', 'message' => 'Needed to change the email address']]);
+            }
+            $this->prove($auth, $currentAuthKey);
+        }
+
         try {
             $this->db->executeStatement(
                 'UPDATE accounts SET name = COALESCE(?, name), name_key = COALESCE(?, name_key),'
@@ -61,7 +77,21 @@ class AccountService
             throw new ProblemException(409, 'already_exists', 'That email address is already in use');
         }
 
+        if ($websiteIcons !== null) {
+            $this->db->executeStatement('UPDATE accounts SET website_icons = ? WHERE id = ?', [$websiteIcons, $auth->accountId], [ParameterType::BOOLEAN, ParameterType::STRING]);
+        }
+
+        if ($moves) {
+            $this->notices->tell($old, 'The e-mail address of your OwnPass account changed', "Your account now uses {$email} instead of this address.");
+        }
+
         return $this->get($auth);
+    }
+
+    /** Whether the account wants the server to fetch website icons for it. */
+    public function wantsWebsiteIcons(AuthContext $auth): bool
+    {
+        return (bool) $this->login->accountById($auth->accountId)['website_icons'];
     }
 
     /** @return array<string, mixed> an AccountKeys */
@@ -92,6 +122,7 @@ class AccountService
         $this->db->executeStatement('UPDATE accounts SET kdf = ?, auth_verifier = ?, protected_vault_key = ? WHERE id = ?', [json_encode($kdf, JSON_THROW_ON_ERROR), $verifier, $protectedVaultKey, $auth->accountId]);
         $this->revokeOtherSessions($auth);
         $this->db->commit();
+        $this->notices->tell((string) $this->login->accountById($auth->accountId)['email'], 'Your OwnPass master password was changed', 'The master password of your account was just changed.');
     }
 
     /** Crypto-spec 5.6. The old recovery key stops working at once. */
