@@ -28,7 +28,7 @@ use Doctrine\DBAL\Types\Types;
 final class SchemaDefinition
 {
     /** Tables that came after the first release, each made by its own migration. */
-    public const ADDED_LATER = ['emergency_grants'];
+    public const ADDED_LATER = ['emergency_grants', 'folder_documents'];
 
     /** Columns the first release did not have, by table. */
     private const array COLUMNS_ADDED_LATER = ['accounts' => 'website_icons'];
@@ -39,6 +39,7 @@ final class SchemaDefinition
         'invitations' => ["role IN ('user', 'admin')"],
         'tokens' => ["kind IN ('pending', 'access', 'refresh')", "step IN ('device_required', 'mfa_required')"],
         'emergency_grants' => ['wait_days BETWEEN 1 AND 90'],
+        'folder_documents' => ['revision >= 1'],
         'records' => ['revision >= 1', '(deleted_at IS NULL) = (record_key IS NOT NULL AND data IS NOT NULL)'],
         'record_shares' => ["access IN ('view', 'edit')", '(removed_at IS NULL) = (share_key IS NOT NULL)'],
     ];
@@ -138,6 +139,10 @@ final class SchemaDefinition
                 self::time('vault_read_at'), self::created(),
             ], ['id'], unique: [['owner_id', 'contact_id']], indexes: [['contact_id']],
                 cascade: ['owner_id' => 'accounts', 'contact_id' => 'accounts']),
+            // The folders of an account and what is in them, as one document only that account can read (crypto-spec 7.11).
+            self::table('folder_documents', [
+                self::uuid('account_id'), self::text('data'), self::integer('revision', 1),
+            ], ['account_id'], cascade: ['account_id' => 'accounts']),
             self::table('rate_limits', [
                 self::string('bucket', 64), self::column('window_start', Types::BIGINT), self::integer('hits'),
             ], ['bucket', 'window_start']),

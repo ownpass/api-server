@@ -10,6 +10,7 @@ All notable changes to the OwnPass server are listed here. The format is based o
 
 - An account can turn website icons off (`websiteIcons`). The server then fetches none for it.
 - The iOS app can log in (client id `ios-app`).
+- Folders: an account can store one encrypted document with its folders (`/v1/account/folders`).
 
 ### Security
 
