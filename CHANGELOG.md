@@ -6,6 +6,8 @@ All notable changes to the OwnPass server are listed here. The format is based o
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
 ### Added
 
 - An account can turn website icons off (`websiteIcons`). The server then fetches none for it.
@@ -56,7 +58,8 @@ All notable changes to the OwnPass server are listed here. The format is based o
 - SQLite, PostgreSQL and MySQL are supported, chosen with `DATABASE_URL`.
 - Published as the image `ghcr.io/ownpass/api-server`.
 
-[Unreleased]: https://github.com/ownpass/api-server/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/ownpass/api-server/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/ownpass/api-server/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ownpass/api-server/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/ownpass/api-server/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/ownpass/api-server/compare/v0.1.0...v0.1.1
